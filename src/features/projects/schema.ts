@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
-import { check, date, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { check, date, index, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { users } from "@/features/auth/schema";
 
 export const projectStatuses = ["active", "completed", "archived"] as const;
 export type ProjectStatus = (typeof projectStatuses)[number];
@@ -10,6 +11,8 @@ export const projects = pgTable(
   "projects",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    // Nullable only until Release B: rows from before authentication have no owner and are visible to nobody.
+    ownerId: uuid("owner_id").references(() => users.id, { onDelete: "restrict" }),
     name: text("name").notNull(),
     description: text("description"),
     status: projectStatusEnum("status").notNull().default("active"),
@@ -20,6 +23,7 @@ export const projects = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    index("projects_owner_id_created_at_idx").on(table.ownerId, table.createdAt.desc().nullsFirst(), table.id.desc().nullsFirst()),
     check("projects_name_not_blank", sql`length(btrim(${table.name})) > 0`),
     check(
       "projects_due_date_after_start_date",

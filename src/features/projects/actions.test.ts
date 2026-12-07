@@ -1,10 +1,11 @@
 // @vitest-environment node
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Database } from "@/lib/db/client";
-import { createTestDb } from "@/test/test-db";
+import { createTestDb, createTestUser } from "@/test/test-db";
 
 const mocks = vi.hoisted(() => ({
   db: undefined as unknown,
+  userId: "",
   revalidatePath: vi.fn(),
   redirect: vi.fn((url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`);
@@ -12,6 +13,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db/client", () => ({ getDb: () => mocks.db }));
+// A signed-in user. Real sessions and cross-user access are covered by isolation.test.ts.
+vi.mock("@/features/auth/session", () => ({ requireUser: async () => ({ id: mocks.userId }) }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
@@ -24,6 +27,7 @@ let close: () => Promise<void>;
 
 beforeAll(async () => {
   ({ db, close } = await createTestDb());
+  mocks.userId = await createTestUser(db);
 }, 60_000); // PGlite boots a WASM PostgreSQL and runs the migrations
 afterAll(() => close());
 beforeEach(async () => {
@@ -57,7 +61,7 @@ describe("createProjectAction", () => {
     await expect(createProjectAction({}, form(valid))).rejects.toThrow(
       /^NEXT_REDIRECT:\/projects\/[0-9a-f-]{36}\?notice=created$/,
     );
-    const [project] = await listProjects(db);
+    const [project] = await listProjects(db, mocks.userId);
     expect(project.name).toBe("Website");
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/projects");
   });
@@ -66,7 +70,7 @@ describe("createProjectAction", () => {
     const state = await createProjectAction({}, form({ ...valid, name: "", description: "keep" }));
     expect(state.fieldErrors?.name).toEqual(["Name is required"]);
     expect(state.values?.description).toBe("keep");
-    expect(await listProjects(db)).toHaveLength(0);
+    expect(await listProjects(db, mocks.userId)).toHaveLength(0);
     expect(mocks.redirect).not.toHaveBeenCalled();
   });
 
@@ -82,20 +86,20 @@ describe("createProjectAction", () => {
 
 describe("updateProjectAction", () => {
   test("updates the project and redirects to its page", async () => {
-    const { id } = await createProject(db, existing);
+    const { id } = await createProject(db, mocks.userId, existing);
     await expect(updateProjectAction(id, {}, form({ ...valid, name: "New", status: "completed" }))).rejects.toThrow(
       `NEXT_REDIRECT:/projects/${id}?notice=updated`,
     );
-    expect(await getProject(db, id)).toMatchObject({ name: "New", status: "completed" });
+    expect(await getProject(db, mocks.userId, id)).toMatchObject({ name: "New", status: "completed" });
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/projects");
     expect(mocks.revalidatePath).toHaveBeenCalledWith(`/projects/${id}`);
   });
 
   test("returns field errors when invalid and leaves the project unchanged", async () => {
-    const { id } = await createProject(db, existing);
+    const { id } = await createProject(db, mocks.userId, existing);
     const state = await updateProjectAction(id, {}, form({ ...valid, startDate: "2026-02-01", dueDate: "2026-01-01" }));
     expect(state.fieldErrors?.dueDate).toBeDefined();
-    expect((await getProject(db, id))!.name).toBe("Old");
+    expect((await getProject(db, mocks.userId, id))!.name).toBe("Old");
   });
 
   test("reports a missing project or a malformed id without throwing", async () => {
@@ -114,9 +118,9 @@ describe("updateProjectAction", () => {
 
 describe("deleteProjectAction", () => {
   test("deletes the project and redirects to the list", async () => {
-    const { id } = await createProject(db, existing);
+    const { id } = await createProject(db, mocks.userId, existing);
     await expect(deleteProjectAction(id)).rejects.toThrow("NEXT_REDIRECT:/projects?notice=deleted");
-    expect(await getProject(db, id)).toBeUndefined();
+    expect(await getProject(db, mocks.userId, id)).toBeUndefined();
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/projects");
   });
 

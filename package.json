@@ -11,9 +11,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "auth:bootstrap": "node scripts/bootstrap-owner.mjs"
   },
   "dependencies": {
+    "better-auth": "^1.7.29",
     "drizzle-orm": "^0.45.4",
     "next": "16.4.5",
     "pg": "^8.23.1",

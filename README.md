@@ -17,10 +17,13 @@ keeping engineering standards: tests, CI, pull requests, and guardrails on what 
 - Server-side validation (Zod) plus database constraints: the name cannot be blank, and the due date
   cannot be before the start date.
 - Loading, error and not-found states for the project pages.
+- Email and password sign-in. Projects are private to their owner. Public registration is closed by
+  default. See [docs/authentication.md](docs/authentication.md).
 
 ## Planned
 
-Task management, project dashboards, search and filtering, progress tracking, authentication.
+Task management, project dashboards, search and filtering, progress tracking, email verification and
+password reset.
 
 ## Tech stack
 
@@ -34,10 +37,12 @@ Requires Node 24 (see `.nvmrc`) and a PostgreSQL database (local, or the free ti
 
 ```bash
 npm install
-cp .env.example .env.local   # then set DATABASE_URL
+cp .env.example .env.local   # then set DATABASE_URL and BETTER_AUTH_SECRET
 npm run db:migrate
 npm run dev                  # http://localhost:3000
 ```
+
+To sign in you need an account: see [Creating an account](docs/authentication.md#creating-an-account).
 
 For a local PostgreSQL server without SSL, add `sslmode=disable` to the connection string.
 
