@@ -8,6 +8,7 @@ vi.mock("../actions", () => ({ createProjectAction: vi.fn() }));
 
 const project = (overrides: Partial<Project>): Project => ({
   id: "3f2b8c1e-9d4a-4b6e-8a1f-0c9d7e5a2b34",
+  ownerId: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
   name: "Website",
   description: null,
   status: "active",
