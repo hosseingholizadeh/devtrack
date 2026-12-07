@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useActionState, useState, type ReactNode } from "react";
 import { ChevronDownIcon } from "@/components/icons";
 import { buttonClass } from "@/components/ui/button";
+import { controlClass } from "@/components/ui/control";
 import { initialFormState, type ProjectFormState } from "../action-state";
 import { statusLabels } from "../format";
 import { projectStatuses } from "../schema";
@@ -31,9 +32,6 @@ const emptyValues: ProjectFormValues = {
   startDate: "",
   dueDate: "",
 };
-
-const control =
-  "w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink shadow-sm transition-colors placeholder:text-muted/70 hover:border-muted/60 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25 aria-[invalid=true]:border-danger aria-[invalid=true]:focus:ring-danger/20";
 
 function Field({
   id,
@@ -121,7 +119,7 @@ export function ProjectForm({ action, initialValues = emptyValues, submitLabel, 
               maxLength={NAME_MAX}
               placeholder="e.g. Website redesign"
               autoComplete="off"
-              className={`${control} h-10`}
+              className={`${controlClass} h-10`}
               {...props("name")}
             />
           </Field>
@@ -135,7 +133,7 @@ export function ProjectForm({ action, initialValues = emptyValues, submitLabel, 
               rows={4}
               maxLength={DESCRIPTION_MAX}
               placeholder="What is this project about? (optional)"
-              className={`${control} resize-y py-2.5 leading-relaxed`}
+              className={`${controlClass} resize-y py-2.5 leading-relaxed`}
               onInput={(event) => setDescriptionLength(event.currentTarget.value.length)}
               {...props("description")}
             />
@@ -145,7 +143,7 @@ export function ProjectForm({ action, initialValues = emptyValues, submitLabel, 
         <Section title="Status & schedule">
           <Field id="status" label="Status" error={errors.status?.[0]}>
             <div className="relative">
-              <select className={`${control} h-10 appearance-none pr-9`} {...props("status")}>
+              <select className={`${controlClass} h-10 appearance-none pr-9`} {...props("status")}>
                 {projectStatuses.map((value) => (
                   <option key={value} value={value}>
                     {statusLabels[value]}
@@ -159,7 +157,7 @@ export function ProjectForm({ action, initialValues = emptyValues, submitLabel, 
             <Field id="startDate" label="Start date" hint="Optional" error={errors.startDate?.[0]}>
               <input
                 type="date"
-                className={`${control} h-10`}
+                className={`${controlClass} h-10`}
                 onChange={(event) => setStartDate(event.currentTarget.value)}
                 {...props("startDate")}
               />
@@ -167,7 +165,7 @@ export function ProjectForm({ action, initialValues = emptyValues, submitLabel, 
             <Field id="dueDate" label="Due date" hint="Optional" error={liveDueError ?? errors.dueDate?.[0]}>
               <input
                 type="date"
-                className={`${control} h-10`}
+                className={`${controlClass} h-10`}
                 onChange={(event) => setDueDate(event.currentTarget.value)}
                 {...props("dueDate", liveDueError ?? errors.dueDate?.[0])}
               />

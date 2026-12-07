@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { FolderIcon, LogoMark, MenuIcon } from "../icons";
 
 const navItems = [{ href: "/projects", label: "Projects", icon: FolderIcon }];
@@ -42,7 +42,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 /** Persistent sidebar on desktop; top bar + slide-in drawer on mobile. */
-export function Sidebar() {
+export function Sidebar({ account }: { account?: ReactNode }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -57,6 +57,7 @@ export function Sidebar() {
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-6 border-r border-line bg-surface px-3 py-4 md:flex">
         <Brand />
         <NavLinks />
+        <div className="mt-auto">{account}</div>
       </aside>
 
       <div className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-surface/90 px-4 backdrop-blur md:hidden">
@@ -82,6 +83,7 @@ export function Sidebar() {
           <div className="animate-drawer absolute inset-y-0 left-0 flex w-64 flex-col gap-6 border-r border-line bg-surface px-3 py-4 shadow-2xl">
             <Brand />
             <NavLinks onNavigate={() => setOpen(false)} />
+            <div className="mt-auto">{account}</div>
           </div>
         </div>
       ) : null}
