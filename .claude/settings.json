@@ -99,6 +99,10 @@
       "Edit(.git/config)"
     ]
   },
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
   "hooks": {
     "PreToolUse": [
       {
