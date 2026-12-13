@@ -5,7 +5,8 @@ import { resolveProjectNames } from "@/features/projects/repository";
 import { isUuid } from "@/features/projects/validation";
 import type { Database } from "@/lib/db/client";
 import { AssistantNotConfiguredError, getAnthropicClient } from "./client";
-import { FALLBACK_ANSWER, OUT_OF_SCOPE_ANSWER, systemPrompt } from "./prompt";
+import { FIXED_MESSAGES, type FailureReason, type MessageCode } from "./messages";
+import { systemPrompt } from "./prompt";
 import { getConversation, listRecentMessages } from "./repository";
 import { executeTool, toolDefinitions } from "./tools";
 
@@ -17,6 +18,11 @@ export const MODEL = "claude-haiku-5-5";
 export const MAX_OUTPUT_TOKENS = 2048;
 export const MAX_MODEL_CALLS = 4;
 export const MAX_TOOL_CALLS = 10;
+/**
+ * Budget for the model calls of one turn, not for the turn as a whole. It aborts the request in flight and the
+ * SDK's wait before a retry, and no further tool runs once it has passed. It starts after the history is loaded
+ * and does not interrupt a database query.
+ */
 export const TURN_TIMEOUT_MS = 45_000;
 export const QUESTION_MAX = 2000;
 
@@ -42,17 +48,17 @@ export type AssistantContext = {
 
 export type Source = { id: string; name: string };
 
-export type FailureReason = "not_configured" | "timeout" | "rate_limited" | "provider_error" | "unusable_response";
-
 export type AssistantReply =
   | { status: "answered"; answer: string; sources: Source[] }
-  | { status: "out_of_scope"; answer: string; sources: [] }
-  | { status: "failed"; reason: FailureReason; answer: string; sources: [] }
+  /** `messageCode` is set when the model asked before reading anything, and the fixed question replaces its text. */
+  | { status: "needs_clarification"; messageCode?: "clarification"; answer: string; sources: [] }
+  | { status: "out_of_scope"; messageCode: "out_of_scope"; answer: string; sources: [] }
+  | { status: "failed"; reason: FailureReason; messageCode: FailureReason; answer: string; sources: [] }
   /** `conversationId` names no conversation of this owner. */
   | { status: "not_found" };
 
 const answerShape = z.strictObject({
-  outcome: z.enum(["answered", "out_of_scope"]),
+  outcome: z.enum(["answered", "needs_clarification", "out_of_scope"]),
   answer: z.string(),
   citedProjectIds: z.array(z.string()),
 });
@@ -64,8 +70,9 @@ const answerJsonSchema = (() => {
   return schema as Record<string, unknown>;
 })();
 
-// The ids in a successful `list_projects` or `get_project` result.
+// The projects a successful tool result holds. `found: false` is `get_project`'s "no such project".
 const retrievedShape = z.object({
+  found: z.boolean().optional(),
   projects: z.array(z.object({ id: z.string() })).optional(),
   project: z.object({ id: z.string() }).optional(),
 });
@@ -77,17 +84,23 @@ function parseAnswer(content: Anthropic.ContentBlock[]) {
     // Structured outputs do not guarantee the capitalisation of enum values.
     if (typeof json?.outcome === "string") json.outcome = json.outcome.toLowerCase();
     const answer = answerShape.parse(json);
-    if (answer.outcome === "answered" && (!answer.answer.trim() || answer.answer.includes("\0"))) return undefined;
+    if (answer.outcome !== "out_of_scope" && (!answer.answer.trim() || answer.answer.includes("\0"))) return undefined;
     return answer;
   } catch {
     return undefined;
   }
 }
 
+const fixed = <Code extends MessageCode>(messageCode: Code) => ({
+  messageCode,
+  answer: FIXED_MESSAGES[messageCode],
+  sources: [] as [],
+});
+
 /** Logs what is needed to investigate, never the question, the answer or project data. */
 function failed(reason: FailureReason, details: Record<string, unknown> = {}): AssistantReply {
   console.error("Assistant request failed", { reason, ...details });
-  return { status: "failed", reason, answer: FALLBACK_ANSWER, sources: [] };
+  return { status: "failed", reason, ...fixed(reason) };
 }
 
 function providerFailure(error: unknown, deadline: AbortSignal): AssistantReply {
@@ -131,6 +144,8 @@ export async function askAssistant(
   const deadline = AbortSignal.timeout(context.turnTimeoutMs ?? TURN_TIMEOUT_MS);
   const retrieved = new Set<string>();
   let toolCalls = 0;
+  // Whether any tool looked something up in this turn. Without it, nothing the model wrote is shown.
+  let hasReadData = false;
 
   for (let call = 1; call <= MAX_MODEL_CALLS; call++) {
     let response: Anthropic.Message;
@@ -156,8 +171,15 @@ export async function askAssistant(
       const answer = parseAnswer(response.content);
       if (!answer) return failed("unusable_response", { stopReason: response.stop_reason });
       if (answer.outcome === "out_of_scope") {
-        return { status: "out_of_scope", answer: OUT_OF_SCOPE_ANSWER, sources: [] };
+        return { status: "out_of_scope", ...fixed("out_of_scope") };
       }
+      if (answer.outcome === "needs_clarification") {
+        return hasReadData
+          ? { status: "needs_clarification", answer: answer.answer.trim(), sources: [] }
+          : { status: "needs_clarification", ...fixed("clarification") };
+      }
+      // Reading data does not make the answer right; it only rules out one given from nothing.
+      if (!hasReadData) return failed("ungrounded_answer");
       // Only ids read during this turn count, and only if they still resolve for this owner.
       const cited = answer.citedProjectIds.map((id) => id.toLowerCase()).filter((id) => retrieved.has(id));
       const sources = await resolveProjectNames(db, ownerId, cited);
@@ -172,13 +194,16 @@ export async function askAssistant(
 
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const { id, name, input } of requested) {
+      if (deadline.aborted) return failed("timeout");
       const result =
         ++toolCalls > MAX_TOOL_CALLS
           ? { ok: false as const, error: "Too many tool calls. Answer with what you have." }
           : await executeTool({ db, ownerId, timeZone, now }, name, input);
       if (result.ok) {
-        const found = retrievedShape.safeParse(result.data).data;
-        for (const project of [...(found?.projects ?? []), ...(found?.project ? [found.project] : [])]) {
+        const read = retrievedShape.parse(result.data);
+        // "Not found" is an answer from the database too, except for a malformed id, which is never looked up.
+        hasReadData ||= read.found !== false || isUuid((input as { id: string }).id);
+        for (const project of [...(read.projects ?? []), ...(read.project ? [read.project] : [])]) {
           retrieved.add(project.id);
         }
       }

@@ -9,7 +9,8 @@ import type { Database } from "@/lib/db/client";
 import { createTestDb, createTestUser } from "@/test/test-db";
 import { AssistantNotConfiguredError, createAnthropicClient } from "./client";
 import { askAssistant, MAX_MODEL_CALLS, MAX_TOOL_CALLS, type AssistantContext } from "./orchestrator";
-import { FALLBACK_ANSWER, OUT_OF_SCOPE_ANSWER, systemPrompt } from "./prompt";
+import { FIXED_MESSAGES, type FailureReason } from "./messages";
+import { systemPrompt } from "./prompt";
 import { listMessages, saveTurn } from "./repository";
 import { conversations } from "./schema";
 
@@ -69,9 +70,12 @@ let blockId = 0;
 const call = (name: string, input: unknown = {}) => ({ type: "tool_use", id: `toolu_${++blockId}`, name, input });
 const toolUse = (...blocks: ReturnType<typeof call>[]) => message(blocks, "tool_use");
 
-const apiError = (status: number): Step => () =>
+/** A tool call that reads data, then the given answer. */
+const grounded = (...answer: Parameters<typeof reply>): Step[] => [toolUse(call("count_projects")), reply(...answer)];
+
+const apiError = (status: number, retryAfterMs = 1): Step => () =>
   // `retry-after-ms` keeps the SDK's backoff short.
-  json({ type: "error", error: { type: "api_error", message: "boom" } }, status, { "retry-after-ms": "1" });
+  json({ type: "error", error: { type: "api_error", message: "boom" } }, status, { "retry-after-ms": `${retryAfterMs}` });
 
 const hang: Step = ({ signal }) =>
   new Promise((_, reject) => signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
@@ -105,14 +109,20 @@ const ask = (client: Anthropic, text = "How are my projects?", conversationId?: 
 /** The tool results sent back in a request. */
 const results = (body: Body) => body.messages.at(-1)!.content as Anthropic.ToolResultBlockParam[];
 
-const failure = (reason: string) => ({ status: "failed", reason, answer: FALLBACK_ANSWER, sources: [] });
+const failure = (reason: FailureReason) => ({
+  status: "failed",
+  reason,
+  messageCode: reason,
+  answer: FIXED_MESSAGES[reason],
+  sources: [],
+});
 
 describe("request", () => {
   test("sends the approved configuration, and only the three tools", async () => {
-    const { client, requests, urls } = provider([reply("Hello")]);
+    const { client, requests, urls } = provider(grounded("Hello"));
     expect(await ask(client, "  Hi  ")).toEqual({ status: "answered", answer: "Hello", sources: [] });
 
-    expect(urls).toEqual(["https://api.anthropic.com/v1/messages"]);
+    expect(urls[0]).toBe("https://api.anthropic.com/v1/messages");
     const [body] = requests;
     expect(body).toMatchObject({
       model: "claude-haiku-5-5",
@@ -195,7 +205,8 @@ describe("tools", () => {
       toolUse(call("list_projects", { ownerId: other }), call("run_sql", { sql: "select 1" })),
       reply("Sorry"),
     ]);
-    expect(await ask(client)).toMatchObject({ status: "answered" });
+    // Both calls failed, so there is nothing to answer from.
+    expect(await ask(client)).toEqual(failure("ungrounded_answer"));
     expect(results(requests[1])).toMatchObject([{ is_error: true }, { is_error: true, content: "Unknown tool" }]);
   });
 
@@ -262,7 +273,8 @@ describe("grounding", () => {
     const { client } = provider([reply("Paris is the capital.", [mineId], "out_of_scope")]);
     expect(await ask(client, "Capital of France?")).toEqual({
       status: "out_of_scope",
-      answer: OUT_OF_SCOPE_ANSWER,
+      messageCode: "out_of_scope",
+      answer: FIXED_MESSAGES.out_of_scope,
       sources: [],
     });
   });
@@ -293,6 +305,75 @@ describe("grounding", () => {
   });
 });
 
+describe("retrieval before answering", () => {
+  const clarification = {
+    status: "needs_clarification",
+    messageCode: "clarification",
+    answer: FIXED_MESSAGES.clarification,
+    sources: [],
+  };
+
+  test("an answer without any tool call is withheld", async () => {
+    const { client, requests } = provider([reply("You have 12 projects.")]);
+    expect(await ask(client)).toEqual(failure("ungrounded_answer"));
+    expect(requests).toHaveLength(1);
+  });
+
+  test.each([
+    ["rejected input", () => call("list_projects", { status: "deleted" })],
+    ["an unknown tool", () => call("run_sql")],
+    ["a malformed id", () => call("get_project", { id: "nope" })],
+  ])("%s does not count as retrieval", async (_, toolCall) => {
+    const { client } = provider([toolUse(toolCall()), reply("It is late.")]);
+    expect(await ask(client)).toEqual(failure("ungrounded_answer"));
+  });
+
+  test.each([
+    ["another user's project", () => theirsId],
+    ["a missing project", () => "00000000-0000-4000-8000-000000000000"],
+  ])("looking up %s and finding nothing does count, without sources", async (_, id) => {
+    const { client, requests } = provider([
+      toolUse(call("get_project", { id: id(), includeDescription: true })),
+      reply("I couldn't find that project.", [id()]),
+    ]);
+    expect(await ask(client)).toEqual({ status: "answered", answer: "I couldn't find that project.", sources: [] });
+    expect(JSON.parse(results(requests[1])[0].content as string)).toEqual({ today: "2026-03-11", found: false });
+  });
+
+  test("an empty result does count: having no such projects is a fact", async () => {
+    const { client } = provider([toolUse(call("list_projects", { status: "archived" })), reply("None are archived.")]);
+    expect(await ask(client)).toMatchObject({ status: "answered", answer: "None are archived." });
+  });
+
+  test("one successful call is enough, after failed ones too", async () => {
+    const { client } = provider([toolUse(call("run_sql")), ...grounded("One.")]);
+    expect(await ask(client)).toMatchObject({ status: "answered", answer: "One." });
+  });
+
+  test("a clarification before any retrieval shows the fixed question, not the model's text", async () => {
+    const { client, requests } = provider([reply("Your Mine project is late. Which one?", [mineId], "needs_clarification")]);
+    expect(await ask(client)).toEqual(clarification);
+    expect(requests).toHaveLength(1);
+  });
+
+  test("a clarification after retrieval keeps the model's question, without sources", async () => {
+    const { client } = provider([
+      toolUse(call("list_projects")),
+      reply("منظورتان Mine است؟", [mineId], "Needs_clarification"),
+    ]);
+    expect(await ask(client, "کدام؟")).toStrictEqual({
+      status: "needs_clarification",
+      answer: "منظورتان Mine است؟",
+      sources: [],
+    });
+  });
+
+  test("a blank clarification is unusable", async () => {
+    const { client } = provider([reply(" ", [], "needs_clarification")]);
+    expect(await ask(client)).toEqual(failure("unusable_response"));
+  });
+});
+
 describe("conversation history", () => {
   const turn = (ownerId: string, question: string, conversationId?: string) =>
     saveTurn(db, ownerId, { conversationId, question, answer: `answer to ${question}`, sourceIds: [] });
@@ -318,7 +399,7 @@ describe("conversation history", () => {
   test("a project cited from history alone is not a source", async () => {
     const { conversationId } = (await turn(owner, "q1"))!;
     const { client } = provider([reply("It was Mine.", [mineId])]);
-    expect(await ask(client, "which?", conversationId)).toMatchObject({ sources: [] });
+    expect(await ask(client, "which?", conversationId)).toEqual(failure("ungrounded_answer"));
   });
 
   test("another user's, a missing or a malformed conversation is not found, and nothing is sent", async () => {
@@ -333,7 +414,7 @@ describe("conversation history", () => {
 
 describe("language", () => {
   test("asks for the question's language and passes non-Latin text through unchanged", async () => {
-    const { client, requests } = provider([reply("شما یک پروژه دارید.")]);
+    const { client, requests } = provider(grounded("شما یک پروژه دارید."));
     expect(await ask(client, "چند پروژه دارم؟")).toMatchObject({ answer: "شما یک پروژه دارید." });
     expect(requests[0].messages).toEqual([{ role: "user", content: "چند پروژه دارم؟" }]);
     expect(requests[0].system).toContain("Answer in the language of the user's latest question");
@@ -362,8 +443,8 @@ describe("provider failures", () => {
   });
 
   test("retries a transient error once and then answers", async () => {
-    const { client, requests } = provider([apiError(529), reply("ok")]);
-    expect(await ask(client)).toMatchObject({ status: "answered" });
+    const { client, requests } = provider([apiError(529), reply("", [], "out_of_scope")]);
+    expect(await ask(client)).toMatchObject({ status: "out_of_scope" });
     expect(requests).toHaveLength(2);
   });
 
@@ -372,7 +453,7 @@ describe("provider failures", () => {
     [429, "rate_limited", 2],
     [400, "provider_error", 1],
     [401, "provider_error", 1],
-  ])("a %i is reported as %s after %i attempt(s)", async (status, reason, attempts) => {
+  ] as const)("a %i is reported as %s after %i attempt(s)", async (status, reason, attempts) => {
     const { client, requests } = provider([apiError(status)]);
     expect(await ask(client)).toEqual(failure(reason));
     expect(requests).toHaveLength(attempts);
@@ -387,6 +468,40 @@ describe("provider failures", () => {
   test("the turn deadline cuts a call off without a retry", async () => {
     const { client, requests } = provider([hang]);
     expect(await askAssistant(context(client, { turnTimeoutMs: 50 }), { message: "hi" })).toEqual(failure("timeout"));
+    expect(requests).toHaveLength(1);
+  });
+
+  test("an abort reaches the signal that `fetch` was given", async () => {
+    let signal: AbortSignal | undefined;
+    const { client } = provider([(init) => ((signal = init.signal!), hang(init))]);
+    await askAssistant(context(client, { turnTimeoutMs: 50 }), { message: "hi" });
+    expect(signal!.aborted).toBe(true);
+  });
+
+  test("the deadline also ends the wait before a retry", async () => {
+    const { client, requests } = provider([apiError(429, 60_000)]);
+    expect(await askAssistant(context(client, { turnTimeoutMs: 100 }), { message: "hi" })).toEqual(failure("timeout"));
+    expect(requests).toHaveLength(1);
+  });
+
+  test("no further tool runs after the deadline, but a query already started completes", async () => {
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    let queries = 0;
+    const slowDb = new Proxy(db, {
+      get(target, property) {
+        if (property !== "select") return Reflect.get(target, property);
+        return (...args: Parameters<Database["select"]>) => {
+          queries++;
+          deadline.abort(); // the deadline passes while this query runs
+          return target.select(...args);
+        };
+      },
+    });
+    const { client, requests } = provider([toolUse(call("count_projects"), call("count_projects"))]);
+
+    expect(await askAssistant(context(client, { db: slowDb }), { message: "hi" })).toEqual(failure("timeout"));
+    expect(queries).toBe(1);
     expect(requests).toHaveLength(1);
   });
 
