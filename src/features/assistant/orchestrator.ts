@@ -4,6 +4,7 @@ import { resolveTimeZone, todayIn } from "@/features/projects/dates";
 import { resolveProjectNames } from "@/features/projects/repository";
 import { isUuid } from "@/features/projects/validation";
 import type { Database } from "@/lib/db/client";
+import { withStatementTimeout } from "@/lib/db/timeout";
 import { AssistantNotConfiguredError, getAnthropicClient } from "./client";
 import { FIXED_MESSAGES, type FailureReason, type MessageCode } from "./messages";
 import { systemPrompt } from "./prompt";
@@ -21,7 +22,7 @@ export const MAX_TOOL_CALLS = 10;
 /**
  * Budget for the model calls of one turn, not for the turn as a whole. It aborts the request in flight and the
  * SDK's wait before a retry, and no further tool runs once it has passed. It starts after the history is loaded
- * and does not interrupt a database query.
+ * and does not interrupt a database query; those have their own limits (`withStatementTimeout`).
  */
 export const TURN_TIMEOUT_MS = 45_000;
 export const QUESTION_MAX = 2000;
@@ -112,7 +113,7 @@ function providerFailure(error: unknown, deadline: AbortSignal): AssistantReply 
   throw error;
 }
 
-/** Throws on an invalid question (see `questionSchema`) and on database errors. */
+/** Throws on an invalid question (see `questionSchema`), and `DatabaseError` when the database fails. */
 export async function askAssistant(
   context: AssistantContext,
   request: { message: string; conversationId?: string },
@@ -123,10 +124,13 @@ export async function askAssistant(
 
   const messages: Anthropic.MessageParam[] = [];
   if (conversationId !== undefined) {
-    if (!isUuid(conversationId) || !(await getConversation(db, ownerId, conversationId))) {
-      return { status: "not_found" };
-    }
-    const history = await listRecentMessages(db, ownerId, conversationId);
+    if (!isUuid(conversationId)) return { status: "not_found" };
+    const history = await withStatementTimeout(db, async (tx) =>
+      (await getConversation(tx, ownerId, conversationId))
+        ? listRecentMessages(tx, ownerId, conversationId)
+        : undefined,
+    );
+    if (!history) return { status: "not_found" };
     messages.push(...history.map(({ role, content }) => ({ role, content })));
   }
   messages.push({ role: "user", content: question });
@@ -182,7 +186,7 @@ export async function askAssistant(
       if (!hasReadData) return failed("ungrounded_answer");
       // Only ids read during this turn count, and only if they still resolve for this owner.
       const cited = answer.citedProjectIds.map((id) => id.toLowerCase()).filter((id) => retrieved.has(id));
-      const sources = await resolveProjectNames(db, ownerId, cited);
+      const sources = await withStatementTimeout(db, (tx) => resolveProjectNames(tx, ownerId, cited));
       return { status: "answered", answer: answer.answer.trim(), sources };
     }
 
@@ -198,7 +202,7 @@ export async function askAssistant(
       const result =
         ++toolCalls > MAX_TOOL_CALLS
           ? { ok: false as const, error: "Too many tool calls. Answer with what you have." }
-          : await executeTool({ db, ownerId, timeZone, now }, name, input);
+          : await withStatementTimeout(db, (tx) => executeTool({ db: tx, ownerId, timeZone, now }, name, input));
       if (result.ok) {
         const read = retrievedShape.parse(result.data);
         // "Not found" is an answer from the database too, except for a malformed id, which is never looked up.

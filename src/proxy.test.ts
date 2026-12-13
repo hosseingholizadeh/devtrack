@@ -8,8 +8,8 @@ const request = (path: string, init?: { method?: string; headers?: Record<string
 const location = (response: Response) => response.headers.get("location");
 
 describe("proxy", () => {
-  test("covers the project routes", () => {
-    expect(config.matcher).toEqual(["/projects/:path*"]);
+  test("covers the project and assistant routes", () => {
+    expect(config.matcher).toEqual(["/projects/:path*", "/assistant/:path*"]);
   });
 
   test("redirects a visitor without a session cookie, remembering where they were going", () => {

@@ -3,6 +3,9 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { Pool } from "pg";
 import * as schema from "./schema";
 
+/** How long to wait for a connection, pool queue included. Leaves room for a Neon compute waking from idle. */
+export const CONNECTION_TIMEOUT_MS = 10_000;
+
 /** Driver-agnostic database type: node-postgres in the app, PGlite in unit tests. */
 export type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
 
@@ -19,7 +22,7 @@ export function getDb(): Database {
     if (!url) {
       throw new Error("DATABASE_URL is not set. See README.md (Database) for setup.");
     }
-    globalForDb.devtrackDb = drizzle(new Pool({ connectionString: url }), { schema });
+    globalForDb.devtrackDb = drizzle(new Pool({ connectionString: url, connectionTimeoutMillis: CONNECTION_TIMEOUT_MS }), { schema });
   }
   return globalForDb.devtrackDb;
 }

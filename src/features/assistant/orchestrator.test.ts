@@ -488,14 +488,22 @@ describe("provider failures", () => {
     const deadline = new AbortController();
     vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
     let queries = 0;
+    // Tools query through a transaction, so the spy goes on the handle each one is given.
+    const slowQueries = (tx: Database) =>
+      new Proxy(tx, {
+        get(target, property) {
+          if (property !== "select") return Reflect.get(target, property);
+          return (...args: Parameters<Database["select"]>) => {
+            queries++;
+            deadline.abort(); // the deadline passes while this query runs
+            return target.select(...args);
+          };
+        },
+      });
     const slowDb = new Proxy(db, {
       get(target, property) {
-        if (property !== "select") return Reflect.get(target, property);
-        return (...args: Parameters<Database["select"]>) => {
-          queries++;
-          deadline.abort(); // the deadline passes while this query runs
-          return target.select(...args);
-        };
+        if (property !== "transaction") return Reflect.get(target, property);
+        return (run: (tx: Database) => Promise<unknown>) => target.transaction((tx) => run(slowQueries(tx)));
       },
     });
     const { client, requests } = provider([toolUse(call("count_projects"), call("count_projects"))]);
