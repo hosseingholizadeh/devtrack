@@ -52,6 +52,8 @@ export const messages = pgTable(
 );
 
 // Request counts for rate limiting, kept apart from conversations so that deleting history does not reset a limit.
+// "day" rows count the requests of a UTC day, starting at `periodStart`. "minute" rows are the requests themselves:
+// `periodStart` is the instant of a request, and a rolling 60 seconds are counted (see `rate-limit.ts`).
 export const assistantUsage = pgTable(
   "assistant_usage",
   {

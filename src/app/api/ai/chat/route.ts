@@ -6,7 +6,7 @@ import { chatRequestSchema, isJson, readLimitedBody } from "@/features/assistant
 import { readAuthConfig } from "@/features/auth/config";
 import { getCurrentUser } from "@/features/auth/session";
 import { getDb } from "@/lib/db/client";
-import { DatabaseError, withStatementTimeout } from "@/lib/db/timeout";
+import { CommitOutcomeUnknownError, DatabaseError, withStatementTimeout } from "@/lib/db/timeout";
 
 // Above the 45 s the model calls of a turn may take (`TURN_TIMEOUT_MS`), leaving time for the database.
 export const maxDuration = 60;
@@ -22,6 +22,7 @@ const ERRORS = {
   provider_error: [502, "The assistant could not produce an answer. Please try again."],
   service_unavailable: [503, "The assistant is unavailable. Please try again later."],
   timeout: [504, "The request took too long. Please try again."],
+  outcome_unknown: [504, "The answer may not have been saved. Reload the conversation before asking again."],
 } as const;
 
 const FAILURES: Record<FailureReason, keyof typeof ERRORS> = {
@@ -85,14 +86,24 @@ async function chat(request: Request): Promise<Response> {
   if (reply.status === "failed") return failure(FAILURES[reply.reason]);
 
   const { status, answer, sources } = reply;
-  const saved = await withStatementTimeout(db, (tx) =>
-    saveTurn(tx, user.id, {
-      conversationId,
-      question: message,
-      answer,
-      sourceIds: sources.map((source) => source.id),
-    }),
-  );
+  let saved;
+  try {
+    saved = await withStatementTimeout(db, (tx) =>
+      saveTurn(tx, user.id, {
+        conversationId,
+        question: message,
+        answer,
+        sourceIds: sources.map((source) => source.id),
+      }),
+    );
+  } catch (error) {
+    // Any other failure means that nothing was saved. This one cannot say.
+    if (error instanceof CommitOutcomeUnknownError) {
+      log("save", error);
+      return failure("outcome_unknown");
+    }
+    throw error;
+  }
   // The conversation was deleted while the model was answering.
   if (!saved) return failure("conversation_not_found");
 

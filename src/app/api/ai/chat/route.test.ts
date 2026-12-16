@@ -6,12 +6,13 @@ import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { createAnthropicClient, getAnthropicClient, AssistantNotConfiguredError } from "@/features/assistant/client";
 import { FIXED_MESSAGES } from "@/features/assistant/messages";
-import { listMessages } from "@/features/assistant/repository";
+import { listMessages, saveTurn } from "@/features/assistant/repository";
 import { BODY_MAX_BYTES } from "@/features/assistant/request";
 import { assistantUsage, conversations, messages } from "@/features/assistant/schema";
 import { getCurrentUser } from "@/features/auth/session";
 import { projects } from "@/features/projects/schema";
 import { getDb, type Database } from "@/lib/db/client";
+import { CommitOutcomeUnknownError } from "@/lib/db/timeout";
 import { createTestDb, createTestUser } from "@/test/test-db";
 import { maxDuration, POST } from "./route";
 
@@ -21,6 +22,14 @@ vi.mock("@/features/assistant/client", async (original) => ({
   ...(await original<typeof import("@/features/assistant/client")>()),
   getAnthropicClient: vi.fn(),
 }));
+
+vi.mock("@/features/assistant/repository", async (original) => ({
+  ...(await original<typeof import("@/features/assistant/repository")>()),
+  saveTurn: vi.fn(),
+}));
+const { saveTurn: realSaveTurn } = await vi.importActual<typeof import("@/features/assistant/repository")>(
+  "@/features/assistant/repository",
+);
 
 const ORIGIN = "https://devtrack.example";
 const missingId = "00000000-0000-4000-8000-000000000000";
@@ -88,11 +97,12 @@ const signIn = (id: string | null) =>
 beforeEach(async () => {
   vi.stubEnv("BETTER_AUTH_SECRET", "s".repeat(32));
   vi.stubEnv("BETTER_AUTH_URL", ORIGIN);
-  // Keeps every request of a test inside one rate-limit window.
+  // The orchestrator's idea of today. The rate limit goes by the database's clock.
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-11T12:00:15Z") });
   vi.spyOn(console, "error").mockImplementation(() => {});
   requests = [];
   vi.mocked(getDb).mockReturnValue(db);
+  vi.mocked(saveTurn).mockImplementation(realSaveTurn);
   signIn(alice);
   provider(grounded);
   await db.delete(conversations);
@@ -132,7 +142,15 @@ const stored = async () => ({
   messages: await db.select().from(messages).orderBy(messages.seq),
 });
 const nothingStored = async () => expect(await stored()).toEqual({ conversations: [], messages: [] });
-const usage = async () => (await db.select().from(assistantUsage)).map((row) => [row.userId, row.period, row.count]);
+/** What has been counted: [user, period, requests]. */
+const usage = async () => {
+  const totals = new Map<string, [string, string, number]>();
+  for (const { userId, period, count } of await db.select().from(assistantUsage)) {
+    const total = totals.get(`${userId} ${period}`) ?? [userId, period, 0];
+    totals.set(`${userId} ${period}`, [userId, period, total[2] + count]);
+  }
+  return [...totals.values()];
+};
 
 /** Starts a conversation as the signed-in user and returns its id. */
 const start = async () => ((await (await post()).json()) as { conversationId: string }).conversationId;
@@ -324,6 +342,13 @@ describe("conversations", () => {
     expect((await stored()).messages.map((m) => m.content)).toEqual(["Tell me a joke", FIXED_MESSAGES.out_of_scope]);
   });
 
+  test("says so when it cannot tell whether the turn was stored, instead of claiming that it failed", async () => {
+    vi.mocked(saveTurn).mockRejectedValueOnce(new CommitOutcomeUnknownError(true, "SECRET-CODE"));
+    const text = await expectError(await post(), 504, "outcome_unknown");
+    expect(text).toMatch(/may not have been saved/);
+    expect(text).not.toContain("SECRET-CODE");
+  });
+
   test("stores nothing when the conversation is deleted while the model answers", async () => {
     const conversationId = await start();
     provider(async (init) => {
@@ -420,13 +445,16 @@ describe("database failures", () => {
 });
 
 describe("rate limit", () => {
-  test("refuses the eleventh request of a minute, without calling the model or storing it", async () => {
+  test("refuses the eleventh request of a rolling minute, without calling the model or storing it", async () => {
     for (let i = 0; i < 10; i++) expect((await post()).status).toBe(200);
     requests = [];
 
     const response = await post();
 
-    expect(response.headers.get("retry-after")).toBe("45");
+    // The database's clock decides: the first request leaves the window 60 seconds after it was made.
+    const retryAfter = Number(response.headers.get("retry-after"));
+    expect(retryAfter).toBeGreaterThanOrEqual(1);
+    expect(retryAfter).toBeLessThanOrEqual(60);
     await expectError(response, 429, "rate_limited");
     expect(requests).toEqual([]);
     expect((await stored()).conversations).toHaveLength(10);
