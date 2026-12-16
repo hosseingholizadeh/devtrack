@@ -111,9 +111,10 @@ type Lease = {
 };
 
 /**
- * Drizzle's own `transaction()` on a pool is used for the statements and savepoints (so `saveTurn` can nest), but on
- * a connection taken here, to be able to destroy it. Drizzle opens the transaction outside its `try`, so a failed
- * `BEGIN` would never release a connection it checked out itself.
+ * The connection is taken here, to be able to destroy it, and Drizzle is given it as a single client: it runs
+ * `BEGIN`, the statements, savepoints (so `saveTurn` can nest) and `COMMIT` or `ROLLBACK` on it, and never lends or
+ * releases anything. Given the pool instead, it would not release a connection after a failed `BEGIN`, which it sends
+ * outside its `try`.
  */
 async function inPoolTransaction<T>(
   pool: Pool,
@@ -162,6 +163,10 @@ async function inPoolTransaction<T>(
 
   // What Drizzle gets as "the connection". It sees every statement, and tells the commit and the rollback apart by
   // where `run` is (see `Lease.next`).
+  //
+  // It must stay a plain object. Drizzle takes a client for a pool if it is a `Pool` or if its constructor's name
+  // contains "Pool", and a class written here has no dependable name: the production build minifies it away.
+  // Releasing it is not Drizzle's job: that is decided in `finally`.
   const guarded = {
     query(config: unknown, values?: unknown): Promise<unknown> {
       if (lease.expired || !client || released) return Promise.reject(new ExpiredError());
@@ -188,13 +193,7 @@ async function inPoolTransaction<T>(
         },
       );
     },
-    // Releasing is decided in `finally`, not by Drizzle.
-    release() {},
   };
-  // Drizzle takes an object whose class name contains "Pool" for one that lends connections.
-  class LeasedPool {
-    connect = () => Promise.resolve(guarded);
-  }
 
   try {
     const expiry = new Promise<never>((_, reject) => {
@@ -209,7 +208,7 @@ async function inPoolTransaction<T>(
       throw error;
     }
 
-    const leased = drizzle(new LeasedPool() as unknown as Pool, { schema });
+    const leased = drizzle({ client: guarded as unknown as PoolClient, schema });
     return await leased.transaction(async (tx) => {
       try {
         await tx.execute(setStatementTimeout);

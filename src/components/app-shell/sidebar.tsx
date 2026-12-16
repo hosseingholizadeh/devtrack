@@ -3,9 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { FolderIcon, LogoMark, MenuIcon } from "../icons";
+import { ChatIcon, FolderIcon, LogoMark, MenuIcon } from "../icons";
 
-const navItems = [{ href: "/projects", label: "Projects", icon: FolderIcon }];
+const navItems = [
+  { href: "/projects", label: "Projects", icon: FolderIcon },
+  { href: "/assistant", label: "Assistant", icon: ChatIcon },
+];
 
 function Brand() {
   return (
