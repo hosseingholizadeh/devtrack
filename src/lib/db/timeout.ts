@@ -236,10 +236,11 @@ async function inPoolTransaction<T>(
 /** The error to throw for a failed transaction. */
 function describe(error: unknown, lease: Lease): unknown {
   if (lease.commitSent && !lease.committed) {
-    // An error response means that PostgreSQL refused the commit and rolled back. Anything else (a lost connection,
-    // the deadline) leaves it open.
+    // An error response, on a connection that then still rolls back, means that the commit was refused and nothing was
+    // saved. Anything else leaves it open: a lost connection, the deadline, and also an error response from a
+    // connection that fails right after it, as a pooler that lost its server can send.
     const cause = lease.commitError ?? rootCause(error);
-    if (cause instanceof PostgresError) return databaseError(cause);
+    if (cause instanceof PostgresError && lease.rolledBack) return databaseError(cause);
     return new CommitOutcomeUnknownError(lease.expired, (cause as { code?: string } | undefined)?.code);
   }
   // What `run` threw comes first: a `ROLLBACK` that fails afterwards must not replace it.

@@ -298,6 +298,15 @@ describe("on a connection pool", () => {
       expect(client.statements.slice(-2)).toEqual(["commit", "rollback"]);
       expect(client.releases).toEqual([false]);
     });
+
+    test("answered with an error by a connection that then fails leaves the outcome open", async () => {
+      // As from a pooler that lost its server: an error response, and no connection left to roll back on.
+      const client = new FakeClient(on({ commit: serverError("08P01"), rollback: new Error("not queryable") }));
+      const error = await withStatementTimeout(fake(client), work).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(CommitOutcomeUnknownError);
+      expect(error).toMatchObject({ code: "08P01", timedOut: false });
+      expect(client.releases).toEqual([true]);
+    });
   });
 });
 
