@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/features/auth/session";
 import { getDb } from "@/lib/db/client";
+import { logError } from "@/lib/log";
 import type { DeleteProjectState, ProjectFormState } from "./action-state";
 import { createProject, deleteProject, updateProject } from "./repository";
 import { isUuid, parseProjectForm } from "./validation";
@@ -25,7 +26,7 @@ export async function createProjectAction(
   try {
     ({ id } = await createProject(getDb(), user.id, parsed.data));
   } catch (error) {
-    console.error("createProjectAction failed", error);
+    logError("createProjectAction failed", error);
     return { message: SAVE_FAILED, values: parsed.values };
   }
 
@@ -48,7 +49,7 @@ export async function updateProjectAction(
     const updated = await updateProject(getDb(), user.id, id, parsed.data);
     if (!updated) return { message: "This project no longer exists.", values: parsed.values };
   } catch (error) {
-    console.error("updateProjectAction failed", error);
+    logError("updateProjectAction failed", error);
     return { message: SAVE_FAILED, values: parsed.values };
   }
 
@@ -65,7 +66,7 @@ export async function deleteProjectAction(id: string): Promise<DeleteProjectStat
       // Idempotent: a project that is already gone (or was never this user's) counts as deleted.
       await deleteProject(getDb(), user.id, id);
     } catch (error) {
-      console.error("deleteProjectAction failed", error);
+      logError("deleteProjectAction failed", error);
       return { message: "Could not delete the project. Please try again." };
     }
   }

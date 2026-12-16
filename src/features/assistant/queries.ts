@@ -3,6 +3,7 @@ import { requireUser } from "@/features/auth/session";
 import { resolveProjectNames } from "@/features/projects/repository";
 import { isUuid } from "@/features/projects/validation";
 import { getDb } from "@/lib/db/client";
+import { logError, withRedactedErrors } from "@/lib/log";
 import type { ChatSource } from "./chat-api";
 import { getConversation, listConversations, listMessages } from "./repository";
 import type { MessageRole } from "./schema";
@@ -23,8 +24,7 @@ export async function fetchConversations(): Promise<ConversationSummary[] | null
     const conversations = await listConversations(getDb(), user.id);
     return conversations.map(({ id, title }) => ({ id, title }));
   } catch (error) {
-    // The name only: a query error's message holds its parameters.
-    console.error("fetchConversations failed", { name: (error as Error).name });
+    logError("fetchConversations failed", error);
     return null;
   }
 }
@@ -36,18 +36,20 @@ export async function fetchConversation(id: string) {
   if (!isUuid(id)) return undefined;
 
   const db = getDb();
-  const conversation = await getConversation(db, user.id, id);
-  if (!conversation) return undefined;
+  return withRedactedErrors(async () => {
+    const conversation = await getConversation(db, user.id, id);
+    if (!conversation) return undefined;
 
-  const stored = await listMessages(db, user.id, id);
-  // Current names, and only of projects that still exist and are this user's.
-  const projects = await resolveProjectNames(db, user.id, stored.flatMap((message) => message.sourceIds));
-  const byId = new Map(projects.map((project) => [project.id, project]));
-  const messages: ChatMessage[] = stored.map(({ id, role, content, sourceIds }) => ({
-    id,
-    role,
-    content,
-    sources: sourceIds.flatMap((sourceId) => byId.get(sourceId.toLowerCase()) ?? []),
-  }));
-  return { id: conversation.id, title: conversation.title, messages };
+    const stored = await listMessages(db, user.id, id);
+    // Current names, and only of projects that still exist and are this user's.
+    const projects = await resolveProjectNames(db, user.id, stored.flatMap((message) => message.sourceIds));
+    const byId = new Map(projects.map((project) => [project.id, project]));
+    const messages: ChatMessage[] = stored.map(({ id, role, content, sourceIds }) => ({
+      id,
+      role,
+      content,
+      sources: sourceIds.flatMap((sourceId) => byId.get(sourceId.toLowerCase()) ?? []),
+    }));
+    return { id: conversation.id, title: conversation.title, messages };
+  });
 }

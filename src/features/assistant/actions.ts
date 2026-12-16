@@ -5,6 +5,7 @@ import { redirect, RedirectType } from "next/navigation";
 import { requireUser } from "@/features/auth/session";
 import { isUuid } from "@/features/projects/validation";
 import { getDb } from "@/lib/db/client";
+import { logError } from "@/lib/log";
 import { deleteConversation } from "./repository";
 
 export type DeleteConversationState = { message?: string };
@@ -21,7 +22,7 @@ export async function deleteConversationAction(id: string, isOpen: boolean): Pro
       // Idempotent: a conversation that is already gone (or was never this user's) counts as deleted.
       await deleteConversation(getDb(), user.id, id);
     } catch (error) {
-      console.error("deleteConversationAction failed", { name: (error as Error).name });
+      logError("deleteConversationAction failed", error);
       return { message: "Could not delete the conversation. Please try again." };
     }
   }
