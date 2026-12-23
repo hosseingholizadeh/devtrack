@@ -1,23 +1,25 @@
 // @vitest-environment node
 //
 // What only Neon can show: how `withStatementTimeout` behaves through its PgBouncer pooler, above all when `COMMIT`
-// fails or the connection disappears during it. Run by scripts/neon-verify/run.mjs, which checks that the target is a
-// disposable database and migrates it first; skipped otherwise. The application side uses the pooled connection; the
-// direct one injects failures and reads what was really stored.
-import { mkdirSync, writeFileSync } from "node:fs";
+// fails or the connection disappears during it. Run by scripts/neon-verify/run.mjs, which checks the target with Neon,
+// finds the database empty and migrates it first; skipped otherwise. The application side uses the pooled connection;
+// the direct one injects failures and reads what was really stored. It drops, deletes and truncates nothing: what it
+// creates is named for the run and goes with the branch. The first failure skips every probe after it.
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client, Pool, type PoolClient } from "pg";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { consumeRateLimit, RATE_LIMITS, userLock } from "@/features/assistant/rate-limit";
+import { parseTarget, requireSameDatabase } from "../../../scripts/neon-verify/safety.mjs";
 import type { Database } from "./client";
 import * as schema from "./schema";
 import { CommitOutcomeUnknownError, DatabaseError, withStatementTimeout } from "./timeout";
 
-const pooledUrl = process.env.NEON_VERIFY_POOLED_URL;
-const directUrl = process.env.NEON_VERIFY_DIRECT_URL;
+const runId = process.env.NEON_VERIFY_RUN_ID;
 const outDir = process.env.NEON_VERIFY_OUT;
+const PROBE = `neon_probe_${runId}`;
 const APPLICATION = "devtrack_neon_probe";
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 /** The server process behind a transaction, which the pooler hides from the client otherwise. */
@@ -61,7 +63,9 @@ type Fault = {
   loseAnswer?: boolean;
 };
 
-describe.skipIf(!pooledUrl || !directUrl || !outDir)("Neon through the pooler", () => {
+describe.skipIf(!runId || !outDir)("Neon through the pooler", () => {
+  let target: ReturnType<typeof parseTarget>;
+  let broken = false;
   let pool: Pool;
   let admin: Pool;
   let db: Database;
@@ -71,14 +75,14 @@ describe.skipIf(!pooledUrl || !directUrl || !outDir)("Neon through the pooler", 
 
   const quiet = (client: { on(event: "error", listener: () => void): unknown }) => client.on("error", () => {});
   const newPool = (max: number) => {
-    const created = new Pool({ connectionString: pooledUrl, max, connectionTimeoutMillis: 10_000, application_name: APPLICATION });
+    const created = new Pool({ ...target.pooled, max, connectionTimeoutMillis: 10_000, application_name: APPLICATION });
     created.on("connect", quiet);
     created.on("error", () => {});
     return created;
   };
 
   const rows = async (name: string): Promise<number> =>
-    (await admin.query("select count(*)::int as n from neon_probe where marker = $1", [name])).rows[0].n;
+    (await admin.query(`select count(*)::int as n from ${PROBE} where marker = $1`, [name])).rows[0].n;
   const openTransactions = async (): Promise<number> =>
     (
       await admin.query(
@@ -119,7 +123,7 @@ describe.skipIf(!pooledUrl || !directUrl || !outDir)("Neon through the pooler", 
       .connection.stream;
 
   const insert = (name: string, fault: Fault) =>
-    `insert into neon_probe (marker, mode, seconds) values ('${name}', '${fault.mode ?? "plain"}', ${fault.seconds ?? 0})`;
+    `insert into ${PROBE} (marker, mode, seconds) values ('${name}', '${fault.mode ?? "plain"}', ${fault.seconds ?? 0})`;
 
   /** Sends `COMMIT` on `client` with the fault applied around it. */
   async function commitWith(client: PoolClient | Client, pid: number, name: string, fault: Fault, send: () => Promise<unknown>) {
@@ -138,7 +142,7 @@ describe.skipIf(!pooledUrl || !directUrl || !outDir)("Neon through the pooler", 
 
   /** The same statements as a transaction, sent by hand, to see what the pooler answers to each. */
   async function raw(name: string, fault: Fault) {
-    const client = new Client({ connectionString: pooledUrl, application_name: APPLICATION });
+    const client = new Client({ ...target.pooled, application_name: APPLICATION });
     const notices: string[] = [];
     let connectionLost = false;
     client.on("error", () => (connectionLost = true));
@@ -245,24 +249,19 @@ describe.skipIf(!pooledUrl || !directUrl || !outDir)("Neon through the pooler", 
   }
 
   beforeAll(async () => {
-    admin = new Pool({ connectionString: directUrl, max: 4, application_name: "devtrack_neon_admin" });
+    if (!/^[0-9a-f]{12}$/.test(runId!)) throw new Error("Not started by scripts/neon-verify/run.mjs");
+    target = parseTarget(process.env, { needApi: false });
+    admin = new Pool({ ...target.direct, max: 4, application_name: "devtrack_neon_admin" });
     admin.on("connect", quiet);
     admin.on("error", () => {});
-    const target = await admin.query(
-      "select current_database() as name, to_regclass('public.neon_verify_marker') is not null as prepared",
-    );
-    if (target.rows[0].name !== "devtrack_verify" || !target.rows[0].prepared) {
-      throw new Error("Not a database prepared by scripts/neon-verify/run.mjs");
-    }
-    defaultTimeout = (await admin.query("show statement_timeout")).rows[0].statement_timeout;
     pool = newPool(20);
+    await requireSameDatabase(admin, pool, runId);
+    defaultTimeout = (await admin.query("show statement_timeout")).rows[0].statement_timeout;
     db = drizzle(pool, { schema }) as unknown as Database;
 
-    await admin.query("drop table if exists neon_probe");
-    await admin.query(
-      "create table neon_probe (marker text not null, mode text not null, seconds numeric not null)",
-    );
-    await admin.query(`create or replace function neon_probe_commit() returns trigger language plpgsql as $$
+    // Plain "create": anything already there is a reason to stop.
+    await admin.query(`create table ${PROBE} (marker text not null, mode text not null, seconds numeric not null)`);
+    await admin.query(`create function ${PROBE}_commit() returns trigger language plpgsql as $$
       begin
         if new.mode = 'refuse' then raise exception 'refused by verification';
         elsif new.mode = 'sleep' then perform pg_sleep(new.seconds);
@@ -270,10 +269,17 @@ describe.skipIf(!pooledUrl || !directUrl || !outDir)("Neon through the pooler", 
         end if;
         return null;
       end $$`);
-    await admin.query(`create constraint trigger neon_probe_commit after insert on neon_probe
-      deferrable initially deferred for each row execute function neon_probe_commit()`);
-    await admin.query("delete from users where email like 'probe-%@example.test'");
+    await admin.query(`create constraint trigger ${PROBE}_commit after insert on ${PROBE}
+      deferrable initially deferred for each row execute function ${PROBE}_commit()`);
   }, 60_000);
+
+  beforeEach((context) => {
+    if (broken) context.skip("An earlier probe failed.");
+    context.onTestFailed(() => void (broken = true));
+    // A rehearsal can force a failure, to show that nothing runs after it.
+    const forced = target.rehearsal && process.env.NEON_VERIFY_FAIL_AT;
+    if (forced && context.task.name.startsWith(`${forced}:`)) throw new Error("Forced failure");
+  });
 
   afterAll(async () => {
     mkdirSync(outDir!, { recursive: true });
@@ -335,10 +341,26 @@ describe.skipIf(!pooledUrl || !directUrl || !outDir)("Neon through the pooler", 
   test("N4: advisory locks and the rate limit hold across pooled connections", async () => {
     const user = async (label: string) =>
       (
-        await admin.query("insert into users (name, email) values ($1, $1) returning id", [`probe-${label}@example.test`])
+        await admin.query("insert into users (name, email) values ($1, $1) returning id", [`probe-${runId}-${label}@example.test`])
       ).rows[0].id as string;
     const blocked = await user("blocked");
     const raced = await user("raced");
+    const bystander = await user("bystander");
+    // Rows long expired. The rate limiter deletes those of the user it counts, and must leave everyone else's.
+    for (const owner of [raced, bystander]) {
+      await admin.query(
+        `insert into assistant_usage (user_id, period, period_start, count)
+         values ($1, 'minute', now() - interval '2 hours', 1), ($1, 'day', date_trunc('day', now() - interval '3 days'), 1)`,
+        [owner],
+      );
+    }
+    const expiredRows = async (owner: string) =>
+      (
+        await admin.query(
+          "select count(*)::int as n from assistant_usage where user_id = $1 and (period_start < now() - interval '90 minutes' and period = 'minute' or period_start < date_trunc('day', now() - interval '2 days'))",
+          [owner],
+        )
+      ).rows[0].n as number;
 
     const holder = await admin.connect();
     let waited: unknown;
@@ -372,7 +394,9 @@ describe.skipIf(!pooledUrl || !directUrl || !outDir)("Neon through the pooler", 
     for (const result of results) tally[result] = (tally[result] ?? 0) + 1;
     const counts = (await admin.query("select period, count from assistant_usage where user_id = $1 order by period", [raced])).rows;
     const locks = (await admin.query("select count(*)::int as n from pg_locks where locktype = 'advisory'")).rows[0].n;
-    record("N4", { lockWait: waited, lockWaitMs: ms, race: tally, counts, advisoryLocksLeft: locks });
+    const expiredLeft = { countedUser: await expiredRows(raced), bystander: await expiredRows(bystander) };
+    record("N4", { lockWait: waited, lockWaitMs: ms, race: tally, counts, advisoryLocksLeft: locks, expiredLeft });
+    expect(expiredLeft).toEqual({ countedUser: 0, bystander: 2 });
 
     expect(waited).toMatchObject({ name: "DatabaseError", code: "57014" });
     expect(tally.allowed).toBe(RATE_LIMITS.minute);
@@ -432,7 +456,7 @@ describe.skipIf(!pooledUrl || !directUrl || !outDir)("Neon through the pooler", 
       ]);
     }
     await sleep(5_000);
-    const stored = (await admin.query("select count(*)::int as n from neon_probe where marker like 'N6-%'")).rows[0].n;
+    const stored = (await admin.query(`select count(*)::int as n from ${PROBE} where marker like 'N6-%'`)).rows[0].n;
     const open = await openTransactions();
     record("N6", { rounds: 50, abandoned, checked, inherited, failures, rowsStored: stored, idleInTransaction: open });
     expect(inherited).toBe(0);
@@ -472,6 +496,67 @@ describe.skipIf(!pooledUrl || !directUrl || !outDir)("Neon through the pooler", 
     if (fault.beforeCommit) expect(entry.productionCode.rowsAfter10s).toBe(0);
     if (fault.loseAnswer) expect(entry.productionCode).toMatchObject({ verdict: "unknown", rowsStored: 1 });
   }, 120_000);
+
+  /** Asks run.mjs for a restart of the compute and waits for it. False when it was skipped. */
+  async function restartCompute(what: string) {
+    const answer = join(outDir!, "restart-done");
+    writeFileSync(join(outDir!, "restart-request"), what);
+    await until(async () => existsSync(answer), "the restart was answered", 15 * 60_000);
+    await sleep(200);
+    const done = readFileSync(answer, "utf8") === "done";
+    rmSync(answer);
+    return done;
+  }
+
+  test("N10: the compute restarts while idle and during a COMMIT", async () => {
+    const ping = async () =>
+      withStatementTimeout(db, (tx) => tx.execute(sql`select 1`)).then(
+        () => "ok",
+        (error: unknown) => summary(error),
+      );
+    const five = () => Promise.all(Array.from({ length: 5 }, ping));
+    await five();
+
+    if (!(await restartCompute("while the pool is idle"))) record("N10", { idle: "NOT RUN" });
+    else {
+      const first = await five();
+      const second = await five();
+      record("N10", { case: "idle", first, second });
+      expect(second).toEqual(Array(5).fill("ok"));
+    }
+
+    const name = `N10-${++marker}`;
+    let pid = 0;
+    let verdict: { verdict: Verdict; error?: unknown } | undefined;
+    // A long deadline, so that the restart, not the deadline, is what ends the COMMIT.
+    const running = withStatementTimeout(
+      db,
+      async (tx) => {
+        await tx.execute(sql.raw(insert(name, { mode: "sleep", seconds: 300 })));
+        pid = await backendOf(tx);
+      },
+      { deadlineMs: 30 * 60_000 },
+    ).then(
+      () => (verdict = { verdict: "saved" }),
+      (error: unknown) => (verdict = { verdict: verdictOf(error), error: summary(error) }),
+    );
+    await until(async () => pid !== 0 && (await committing(pid)()), "the slow COMMIT was running");
+    if (!(await restartCompute("while a COMMIT is running"))) {
+      record("N10", { duringCommit: "NOT RUN" });
+      await terminate(pid);
+      await running;
+      return;
+    }
+    await Promise.race([running, sleep(60_000)]);
+    await until(async () => admin.query("select 1").then(() => true, () => false), "the database answers", 120_000);
+    const stored = await rows(name);
+    const after = await five();
+    record("N10", { case: "during COMMIT", ...verdict, rowsStored: stored, after });
+    expect(verdict).toBeDefined();
+    if (verdict?.verdict === "not saved") expect(stored).toBe(0);
+    if (verdict?.verdict === "saved") expect(stored).toBe(1);
+    expect(await ping()).toBe("ok");
+  }, 40 * 60_000);
 
   test("everything reported as not saved is still absent a minute later", async () => {
     await sleep(60_000);

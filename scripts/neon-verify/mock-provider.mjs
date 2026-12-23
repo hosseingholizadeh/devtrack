@@ -3,7 +3,7 @@
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 
-const LOG = join(process.env.NEON_VERIFY_OUT, "mock-calls.jsonl");
+const LOG = join(process.env.VERIFY_OUT, "mock-calls.jsonl");
 const real = globalThis.fetch;
 
 const reply = (content, stop_reason) =>

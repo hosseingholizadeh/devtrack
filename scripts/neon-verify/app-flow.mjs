@@ -1,15 +1,14 @@
-// N11: the whole chat flow against `next start` on the pooled connection, with the provider mocked. The direct
-// connection sets up data, injects database failures and reads what was stored.
+// N11: the whole chat flow against `next start`, with the provider mocked. `admin` is a connection to the local
+// database that local-app.mjs created: it sets up data, injects failures and reads what was stored.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function appFlow({ base, admin, password, outDir }) {
+export async function appFlow({ base, admin, password, outDir, cookies }) {
   const LOG = join(outDir, "mock-calls.jsonl");
   writeFileSync(LOG, "");
   const results = [];
-  const cookies = [];
   const q = async (sql, args) => (await admin.query(sql, args)).rows;
   const check = (name, ok, detail = "") => {
     results.push({ name, ok: Boolean(ok), detail: String(detail) });
@@ -55,7 +54,6 @@ export async function appFlow({ base, admin, password, outDir }) {
   const same = (a, b) => a.c === b.c && a.m === b.m;
 
   console.log("--- setup: two accounts and their projects");
-  await q("truncate users, projects, rate_limits, verifications cascade");
   for (const email of ["a@example.test", "b@example.test"]) {
     const res = await auth("/sign-up/email", { name: email, email, password });
     check(`sign up ${email[0].toUpperCase()} on the local server`, res.ok, res.status);
@@ -210,5 +208,5 @@ export async function appFlow({ base, admin, password, outDir }) {
     where datname = current_database() and pid <> pg_backend_pid() and state like 'idle in transaction%'`))[0].n;
   check("no transaction left open", open === 0, open);
 
-  return { results, cookies, signIn, chat, auth };
+  return { results, signIn, chat };
 }
