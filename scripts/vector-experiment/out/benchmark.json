@@ -1,0 +1,992 @@
+{
+  "vectorVersion": "0.8.7",
+  "chunks": 40,
+  "leaks": 0,
+  "methods": [
+    {
+      "name": "ILIKE keywords",
+      "metrics": {
+        "core": {
+          "english": {
+            "queries": 10,
+            "recallAt3": 0.7,
+            "recallAt5": 0.7,
+            "mrr": 0.6333333333333333
+          },
+          "persian": {
+            "queries": 7,
+            "recallAt3": 0.8571428571428571,
+            "recallAt5": 0.8571428571428571,
+            "mrr": 0.8571428571428571
+          },
+          "cross": {
+            "queries": 5,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "fa-to-en": {
+            "queries": 3,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "en-to-fa": {
+            "queries": 2,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "all": {
+            "queries": 22,
+            "recallAt3": 0.5909090909090909,
+            "recallAt5": 0.5909090909090909,
+            "mrr": 0.5606060606060606
+          }
+        },
+        "full": {
+          "english": {
+            "queries": 18,
+            "recallAt3": 0.6111111111111112,
+            "recallAt5": 0.6111111111111112,
+            "mrr": 0.5462962962962963
+          },
+          "persian": {
+            "queries": 11,
+            "recallAt3": 0.8181818181818182,
+            "recallAt5": 0.8181818181818182,
+            "mrr": 0.8181818181818182
+          },
+          "cross": {
+            "queries": 15,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "fa-to-en": {
+            "queries": 8,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "en-to-fa": {
+            "queries": 7,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "all": {
+            "queries": 44,
+            "recallAt3": 0.45454545454545453,
+            "recallAt5": 0.45454545454545453,
+            "mrr": 0.428030303030303
+          }
+        },
+        "new": {
+          "english": {
+            "queries": 8,
+            "recallAt3": 0.5,
+            "recallAt5": 0.5,
+            "mrr": 0.4375
+          },
+          "persian": {
+            "queries": 4,
+            "recallAt3": 0.75,
+            "recallAt5": 0.75,
+            "mrr": 0.75
+          },
+          "cross": {
+            "queries": 10,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "fa-to-en": {
+            "queries": 5,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "en-to-fa": {
+            "queries": 5,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "all": {
+            "queries": 22,
+            "recallAt3": 0.3181818181818182,
+            "recallAt5": 0.3181818181818182,
+            "mrr": 0.29545454545454547
+          }
+        }
+      },
+      "falsePositives": 6,
+      "ranks": [
+        1,
+        3,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "ILIKE name only",
+      "metrics": {
+        "core": {
+          "english": {
+            "queries": 10,
+            "recallAt3": 0.1,
+            "recallAt5": 0.1,
+            "mrr": 0.1
+          },
+          "persian": {
+            "queries": 7,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "cross": {
+            "queries": 5,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "fa-to-en": {
+            "queries": 3,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "en-to-fa": {
+            "queries": 2,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "all": {
+            "queries": 22,
+            "recallAt3": 0.045454545454545456,
+            "recallAt5": 0.045454545454545456,
+            "mrr": 0.045454545454545456
+          }
+        },
+        "full": {
+          "english": {
+            "queries": 18,
+            "recallAt3": 0.05555555555555555,
+            "recallAt5": 0.05555555555555555,
+            "mrr": 0.05555555555555555
+          },
+          "persian": {
+            "queries": 11,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "cross": {
+            "queries": 15,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "fa-to-en": {
+            "queries": 8,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "en-to-fa": {
+            "queries": 7,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "all": {
+            "queries": 44,
+            "recallAt3": 0.022727272727272728,
+            "recallAt5": 0.022727272727272728,
+            "mrr": 0.022727272727272728
+          }
+        },
+        "new": {
+          "english": {
+            "queries": 8,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "persian": {
+            "queries": 4,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "cross": {
+            "queries": 10,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "fa-to-en": {
+            "queries": 5,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "en-to-fa": {
+            "queries": 5,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          },
+          "all": {
+            "queries": 22,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0
+          }
+        }
+      },
+      "falsePositives": 0,
+      "ranks": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "fake-hash-v1@1024",
+      "indexMs": 28715.145,
+      "metrics": {
+        "core": {
+          "english": {
+            "queries": 10,
+            "recallAt3": 0.6,
+            "recallAt5": 0.9,
+            "mrr": 0.5658333333333333
+          },
+          "persian": {
+            "queries": 7,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 0.9285714285714286
+          },
+          "cross": {
+            "queries": 5,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0.08984126984126983
+          },
+          "fa-to-en": {
+            "queries": 3,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0.09047619047619049
+          },
+          "en-to-fa": {
+            "queries": 2,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0.08888888888888888
+          },
+          "all": {
+            "queries": 22,
+            "recallAt3": 0.5909090909090909,
+            "recallAt5": 0.7272727272727273,
+            "mrr": 0.5730699855699855
+          }
+        },
+        "full": {
+          "english": {
+            "queries": 18,
+            "recallAt3": 0.6111111111111112,
+            "recallAt5": 0.8888888888888888,
+            "mrr": 0.5819023569023568
+          },
+          "persian": {
+            "queries": 11,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 0.9090909090909091
+          },
+          "cross": {
+            "queries": 15,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0.08717975780669279
+          },
+          "fa-to-en": {
+            "queries": 8,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0.10159585104438044
+          },
+          "en-to-fa": {
+            "queries": 7,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0.07070422267790688
+          },
+          "all": {
+            "queries": 44,
+            "recallAt3": 0.5,
+            "recallAt5": 0.6136363636363636,
+            "mrr": 0.4950440634396094
+          }
+        },
+        "new": {
+          "english": {
+            "queries": 8,
+            "recallAt3": 0.625,
+            "recallAt5": 0.875,
+            "mrr": 0.6333333333333334
+          },
+          "persian": {
+            "queries": 4,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 0.875
+          },
+          "cross": {
+            "queries": 10,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0.09330608718766613
+          },
+          "fa-to-en": {
+            "queries": 5,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0.11873737373737374
+          },
+          "en-to-fa": {
+            "queries": 5,
+            "recallAt3": 0,
+            "recallAt5": 0,
+            "mrr": 0.06787480063795853
+          },
+          "all": {
+            "queries": 22,
+            "recallAt3": 0.4090909090909091,
+            "recallAt5": 0.5,
+            "mrr": 0.43180579720651496
+          }
+        }
+      },
+      "falsePositives": 9,
+      "separation": {
+        "unansweredTop": {
+          "min": 0.02503915615846586,
+          "median": 0.09778940969077976,
+          "p95": 0.2556281838195438,
+          "max": 0.2556281838195438
+        },
+        "firstRelevant": {
+          "min": -0.056343615422034254,
+          "median": 0.09337235331884208,
+          "p95": 0.4126289609858129,
+          "max": 0.5932538686172393
+        }
+      },
+      "threshold": {
+        "value": 0.115,
+        "core": {
+          "recallAt5": 0.5,
+          "rejected": 3,
+          "none": 3
+        },
+        "new": {
+          "recallAt5": 0.36363636363636365,
+          "rejected": 2,
+          "none": 6
+        }
+      },
+      "ranks": [
+        1,
+        5,
+        3,
+        3,
+        4,
+        1,
+        5,
+        1,
+        11,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2,
+        1,
+        1,
+        13,
+        10,
+        12,
+        18,
+        17,
+        0,
+        0,
+        0,
+        10,
+        6,
+        9,
+        11,
+        8,
+        11,
+        19,
+        15,
+        15,
+        16,
+        6,
+        2,
+        5,
+        1,
+        1,
+        1,
+        1,
+        5,
+        1,
+        1,
+        2,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "voyage-4-lite@1024",
+      "usage": {
+        "indexTokens": 1576,
+        "queryTokens": 457,
+        "costUsd": 0.00004066,
+        "documentMs": 2209.991399999999,
+        "queryMs": {
+          "min": 330.9792000000598,
+          "median": 383.7722000000067,
+          "p95": 838.0942000000505,
+          "max": 874.0341999999946
+        },
+        "retries": 0
+      },
+      "indexMs": 35228.27079999999,
+      "metrics": {
+        "core": {
+          "english": {
+            "queries": 10,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "persian": {
+            "queries": 7,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "cross": {
+            "queries": 5,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "fa-to-en": {
+            "queries": 3,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "en-to-fa": {
+            "queries": 2,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "all": {
+            "queries": 22,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          }
+        },
+        "full": {
+          "english": {
+            "queries": 18,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "persian": {
+            "queries": 11,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "cross": {
+            "queries": 15,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "fa-to-en": {
+            "queries": 8,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "en-to-fa": {
+            "queries": 7,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "all": {
+            "queries": 44,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          }
+        },
+        "new": {
+          "english": {
+            "queries": 8,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "persian": {
+            "queries": 4,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "cross": {
+            "queries": 10,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "fa-to-en": {
+            "queries": 5,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "en-to-fa": {
+            "queries": 5,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "all": {
+            "queries": 22,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          }
+        }
+      },
+      "falsePositives": 9,
+      "separation": {
+        "unansweredTop": {
+          "min": 0.219629598833895,
+          "median": 0.29069154207060044,
+          "p95": 0.4198960161333094,
+          "max": 0.4198960161333094
+        },
+        "firstRelevant": {
+          "min": 0.3169875065103188,
+          "median": 0.5081126851011346,
+          "p95": 0.6281399130821272,
+          "max": 0.6859865154052064
+        }
+      },
+      "threshold": {
+        "value": 0.315,
+        "core": {
+          "recallAt5": 1,
+          "rejected": 3,
+          "none": 3
+        },
+        "new": {
+          "recallAt5": 1,
+          "rejected": 3,
+          "none": 6
+        }
+      },
+      "ranks": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "voyage-4@1024",
+      "usage": {
+        "indexTokens": 1576,
+        "queryTokens": 457,
+        "costUsd": 0.00012198,
+        "documentMs": 1361.035200000042,
+        "queryMs": {
+          "min": 339.4881000001915,
+          "median": 385.13220000010915,
+          "p95": 841.1059999999125,
+          "max": 919.8204999999143
+        },
+        "retries": 0
+      },
+      "indexMs": 35370.51569999987,
+      "metrics": {
+        "core": {
+          "english": {
+            "queries": 10,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 0.95
+          },
+          "persian": {
+            "queries": 7,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "cross": {
+            "queries": 5,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "fa-to-en": {
+            "queries": 3,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "en-to-fa": {
+            "queries": 2,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "all": {
+            "queries": 22,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 0.9772727272727273
+          }
+        },
+        "full": {
+          "english": {
+            "queries": 18,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 0.9629629629629631
+          },
+          "persian": {
+            "queries": 11,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "cross": {
+            "queries": 15,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "fa-to-en": {
+            "queries": 8,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "en-to-fa": {
+            "queries": 7,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "all": {
+            "queries": 44,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 0.9848484848484849
+          }
+        },
+        "new": {
+          "english": {
+            "queries": 8,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "persian": {
+            "queries": 4,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "cross": {
+            "queries": 10,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "fa-to-en": {
+            "queries": 5,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "en-to-fa": {
+            "queries": 5,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          },
+          "all": {
+            "queries": 22,
+            "recallAt3": 1,
+            "recallAt5": 1,
+            "mrr": 1
+          }
+        }
+      },
+      "falsePositives": 9,
+      "separation": {
+        "unansweredTop": {
+          "min": 0.22477605938911438,
+          "median": 0.26257895940699894,
+          "p95": 0.43454903879002793,
+          "max": 0.43454903879002793
+        },
+        "firstRelevant": {
+          "min": 0.32359531434732636,
+          "median": 0.5198306727510299,
+          "p95": 0.607167793174719,
+          "max": 0.6446293784567532
+        }
+      },
+      "threshold": {
+        "value": 0.295,
+        "core": {
+          "recallAt5": 1,
+          "rejected": 3,
+          "none": 3
+        },
+        "new": {
+          "recallAt5": 1,
+          "rejected": 2,
+          "none": 6
+        }
+      },
+      "ranks": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        3,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ]
+}
