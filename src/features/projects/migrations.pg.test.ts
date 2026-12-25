@@ -88,6 +88,30 @@ describe.skipIf(!url)("migrations on real PostgreSQL", () => {
     await expect(migrate(orm(), { migrationsFolder: "./drizzle" })).resolves.not.toThrow();
   });
 
+  test("installs pgvector, with search rows that go when their project does", async () => {
+    const extension = await pool.query("select 1 from pg_extension where extname = 'vector'");
+    expect(extension.rowCount).toBe(1);
+    const { id } = await createProject(db, owner, {
+      name: "Indexed",
+      description: null,
+      status: "active",
+      startDate: null,
+      dueDate: null,
+    });
+    await pool.query(
+      `insert into project_embeddings (project_id, model, chunk_index, content, embedding)
+       values ($1, 'test', 0, 'text', array_fill(1, array[1024])::vector)`,
+      [id],
+    );
+    await pool.query("insert into project_embedding_state (project_id, model) values ($1, 'test')", [id]);
+
+    await deleteProject(db, owner, id);
+    const { rows } = await pool.query(
+      "select (select count(*) from project_embeddings) + (select count(*) from project_embedding_state) as n",
+    );
+    expect(Number(rows[0].n)).toBe(0);
+  });
+
   test("supports the full CRUD lifecycle", async () => {
     const created = await createProject(db, owner, {
       name: "Real PG",
