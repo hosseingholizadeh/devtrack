@@ -26,7 +26,7 @@ jobs:
     # its own database): with no POSTGRES_USER, this image's user is the `postgres` superuser, which has it.
     services:
       postgres:
-        image: postgres:17
+        image: pgvector/pgvector:pg17 # PostgreSQL 17 with pgvector, which the migrations need
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: devtrack_test

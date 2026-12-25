@@ -32,8 +32,9 @@ node-postgres, Zod, Vitest, and GitHub Actions.
 
 ## Run locally
 
-Requires Node 24 (see `.nvmrc`) and a PostgreSQL database (local, or the free tier on
-[Neon](https://neon.tech)).
+Requires Node 24 (see `.nvmrc`) and a PostgreSQL database with the
+[pgvector](https://github.com/pgvector/pgvector) extension: the one in `compose.yaml` (Docker), or the free tier on
+[Neon](https://neon.tech). A plain PostgreSQL installation without pgvector cannot run the migrations.
 
 ```bash
 npm install
@@ -44,7 +45,10 @@ npm run dev                  # http://localhost:3000
 
 To sign in you need an account: see [Creating an account](docs/authentication.md#creating-an-account).
 
-For a local PostgreSQL server without SSL, add `sslmode=disable` to the connection string.
+To use the Docker database, start it with `docker compose up -d --wait` and set `DATABASE_URL` to
+`postgresql://postgres:postgres@localhost:5433/devtrack?sslmode=disable`.
+
+For any local PostgreSQL server without SSL, add `sslmode=disable` to the connection string.
 
 After changing `src/features/*/schema.ts`, run `npm run db:generate`, review the SQL in `drizzle/`, and
 commit it.
@@ -61,15 +65,16 @@ npm run build
 - Repository and action tests run against in-memory PGlite using the real migrations, so they need no
   database.
 - Set `TEST_DATABASE_URL` (see `.env.example`) to also run the migration test against a real PostgreSQL.
-  That database is wiped, so its name must end in `_test`.
+  That database is wiped, so its name must end in `_test`. With the Docker database, create one once with
+  `docker compose exec db createdb -U postgres devtrack_test`.
 - Component tests use Testing Library. The Claude Code hooks have their own tests and run with
   `npm test`.
 
 ## CI
 
 GitHub Actions runs lint, typecheck, tests and build on pull requests to `main` and `develop` and on
-pushes to those branches. The tests run against a PostgreSQL 17 service container, so the migration test
-runs against a real database. Pushes to other branches get a build check only.
+pushes to those branches. The tests run against a PostgreSQL 17 service container with pgvector, so the
+migration test runs against a real database. Pushes to other branches get a build check only.
 
 ## How it is built: AI-assisted, with guardrails
 
