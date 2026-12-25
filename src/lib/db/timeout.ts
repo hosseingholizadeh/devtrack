@@ -11,14 +11,17 @@ export const TRANSACTION_DEADLINE_MS = 15_000;
 export const ROLLBACK_TIMEOUT_MS = 2_000;
 
 /** A database failure without the query or its parameters, which can hold user content. */
+// No parameter properties: scripts run this file with Node, which only strips types.
 export class DatabaseError extends Error {
-  constructor(
-    readonly timedOut: boolean,
-    /** The PostgreSQL or network error code, when there is one. */
-    readonly code?: string,
-  ) {
+  readonly timedOut: boolean;
+  /** The PostgreSQL or network error code, when there is one. */
+  readonly code?: string;
+
+  constructor(timedOut: boolean, code?: string) {
     super(timedOut ? "Database timeout" : "Database unavailable");
     this.name = "DatabaseError";
+    this.timedOut = timedOut;
+    this.code = code;
   }
 }
 

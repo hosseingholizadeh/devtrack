@@ -53,6 +53,20 @@ For any local PostgreSQL server without SSL, add `sslmode=disable` to the connec
 After changing `src/features/*/schema.ts`, run `npm run db:generate`, review the SQL in `drizzle/`, and
 commit it.
 
+## Semantic search index
+
+Search itself is not built yet, and saving a project does not index it. Existing projects can be indexed by hand.
+`DATABASE_URL`, and `VOYAGE_API_KEY` for a real run, must be set in the shell: no environment file is loaded.
+
+```bash
+node scripts/backfill-search-index.mjs                       # dry run: no API call, no write
+node scripts/backfill-search-index.mjs --execute --limit=5   # sends names and descriptions to Voyage AI
+node scripts/backfill-search-index.mjs --execute --project=<id> --retry-failed
+```
+
+`--rpm=3` slows it down for an account with a low rate limit. A database on another host also needs
+`--allow-remote`. Run it again to continue: indexed projects are left alone until their text changes.
+
 ## Tests and checks
 
 ```bash

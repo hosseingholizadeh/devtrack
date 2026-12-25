@@ -37,15 +37,17 @@ export type VoyageErrorCode =
   // The caller's signal.
   | "aborted";
 
+// No parameter properties: scripts run this file with Node, which only strips types.
 export class VoyageError extends Error {
-  constructor(
-    message: string,
-    /** `logError` records it, with the name. */
-    readonly code: VoyageErrorCode,
-    readonly status?: number,
-  ) {
+  /** `logError` records it, with the name. */
+  readonly code: VoyageErrorCode;
+  readonly status?: number;
+
+  constructor(message: string, code: VoyageErrorCode, status?: number) {
     super(message);
     this.name = "VoyageError";
+    this.code = code;
+    this.status = status;
   }
 }
 
