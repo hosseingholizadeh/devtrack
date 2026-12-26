@@ -1,8 +1,18 @@
 import type { Database } from "@/lib/db/client";
 import { withStatementTimeout } from "@/lib/db/timeout";
 import { chunkProject, sourceHash, type Chunk } from "./chunker";
-import { getState, lockProject, readForIndexing, replaceChunks, saveState, type ProjectRef } from "./repository";
+import {
+  chunkStats,
+  getState,
+  isComplete,
+  lockProject,
+  readForIndexing,
+  replaceChunks,
+  saveState,
+  type ProjectRef,
+} from "./repository";
 import { EMBEDDING_DIMENSIONS } from "./schema";
+import { singleFlight, type Sharing } from "./single-flight";
 import { VoyageError, type EmbeddingProvider, type VoyageErrorCode } from "./voyage";
 
 // Server only. Indexes one project at a time, in three steps, so that no transaction is open while the provider works:
@@ -44,6 +54,8 @@ export type IndexOptions = {
   signal?: AbortSignal;
   /** Try again now, whatever the recorded failures say. */
   retryFailed?: boolean;
+  /** Share runs of the same text within this process (see `Sharing`), to avoid embedding it twice. */
+  share?: Sharing;
   /** For tests. */
   now?: () => Date;
 };
@@ -75,7 +87,7 @@ export async function indexProject(
   db: Database,
   provider: EmbeddingProvider,
   ref: ProjectRef,
-  { signal, retryFailed = false, now = () => new Date() }: IndexOptions = {},
+  { signal, retryFailed = false, share, now = () => new Date() }: IndexOptions = {},
 ): Promise<IndexResult> {
   const { model } = provider;
   const project = await withStatementTimeout(db, (tx) => readForIndexing(tx, ref, model));
@@ -83,12 +95,30 @@ export async function indexProject(
 
   const hash = sourceHash(project);
   const { state } = project;
-  if (state?.indexedHash === hash) return { status: "unchanged" };
+  // The hash alone does not show that the chunks are all still there.
+  if (state?.indexedHash === hash && isComplete(project, await withStatementTimeout(db, (tx) => chunkStats(tx, ref, model)))) {
+    return { status: "unchanged" };
+  }
   if (state && !retryFailed) {
     const reason = holdReason({ ...state, attemptedCurrent: state.attemptedHash === hash }, now());
     if (reason) return { status: "skipped", reason };
   }
 
+  const run = () => embedAndStore(db, provider, ref, project, hash, signal, now);
+  return share ? singleFlight([model, ref.ownerId, ref.projectId, hash].join("\n"), share, run, signal) : run();
+}
+
+/** Steps 2 and 3. */
+async function embedAndStore(
+  db: Database,
+  provider: EmbeddingProvider,
+  ref: ProjectRef,
+  project: { name: string; description: string | null },
+  hash: string,
+  signal: AbortSignal | undefined,
+  now: () => Date,
+): Promise<IndexResult> {
+  const { model } = provider;
   let chunks: (Chunk & { embedding: number[] })[];
   try {
     chunks = await embedProject(provider, project, signal);
@@ -104,7 +134,9 @@ export async function indexProject(
     if (!current) return { status: "skipped", reason: "not_found" };
     if (sourceHash(current) !== hash) return { status: "skipped", reason: "outdated" };
     // Another run stored this text while this one was embedding it.
-    if ((await getState(tx, ref, model))?.indexedHash === hash) return { status: "unchanged" };
+    if ((await getState(tx, ref, model))?.indexedHash === hash && isComplete(current, await chunkStats(tx, ref, model))) {
+      return { status: "unchanged" };
+    }
 
     await replaceChunks(tx, ref.projectId, model, chunks);
     await saveState(tx, {
@@ -158,7 +190,8 @@ async function recordFailure(
     const current = await lockProject(tx, ref);
     if (!current || sourceHash(current) !== hash) return;
     const state = await getState(tx, ref, model);
-    if (state?.indexedHash === hash) return;
+    // Stored in full by another run. With chunks missing, the failure counts: it is what delays the next repair.
+    if (state?.indexedHash === hash && isComplete(current, await chunkStats(tx, ref, model))) return;
     const attempts = state?.attemptedHash === hash ? state.attempts + 1 : 1;
     await saveState(tx, {
       projectId: ref.projectId,

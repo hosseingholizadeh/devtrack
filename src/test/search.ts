@@ -5,6 +5,14 @@ import { EMBEDDING_MODEL_ID, VoyageError, type EmbeddingProvider, type VoyageErr
 /** A unit vector along one axis. */
 export const axis = (at: number) => Array.from({ length: EMBEDDING_DIMENSIONS }, (_, i) => (i === at ? 1 : 0));
 
+/** A unit vector whose cosine similarity to `axis(0)` is `similarity`. */
+export const near = (similarity: number) => {
+  const vector: number[] = axis(0);
+  vector[0] = similarity;
+  vector[1] = Math.sqrt(1 - similarity ** 2);
+  return vector;
+};
+
 /**
  * A provider that records what it was asked to embed. `before` runs inside each call: edit the project there, wait, or
  * throw.
@@ -12,7 +20,12 @@ export const axis = (at: number) => Array.from({ length: EMBEDDING_DIMENSIONS },
 export function fakeProvider({
   model = EMBEDDING_MODEL_ID,
   before,
-}: { model?: string; before?: (texts: readonly string[]) => unknown } = {}) {
+  vectorFor = (_, at) => axis(at),
+}: {
+  model?: string;
+  before?: (texts: readonly string[]) => unknown;
+  vectorFor?: (text: string, at: number) => number[];
+} = {}) {
   const calls: string[][] = [];
   const provider: EmbeddingProvider = {
     model,
@@ -20,7 +33,7 @@ export function fakeProvider({
     async embed(texts) {
       calls.push([...texts]);
       await before?.(texts);
-      return texts.map((_, at) => axis(at));
+      return texts.map(vectorFor);
     },
   };
   return { provider, calls };

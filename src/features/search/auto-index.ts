@@ -40,7 +40,7 @@ export function scheduleProjectIndexing(ref: ProjectRef): void {
 /** One attempt. Failures of a text are recorded by the indexer; nothing is retried from here. */
 async function indexInBackground(ref: ProjectRef): Promise<void> {
   try {
-    const result = await indexProject(getDb(), createVoyageEmbeddings(), ref);
+    const result = await indexProject(getDb(), createVoyageEmbeddings(), ref, { share: "offer" });
     if (result.status === "failed") console.error("Project indexing failed", { code: result.code });
   } catch (error) {
     logError("Project indexing failed", error);

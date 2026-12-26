@@ -1,0 +1,244 @@
+import { isUuid } from "@/features/projects/validation";
+import type { Database } from "@/lib/db/client";
+import { withStatementTimeout } from "@/lib/db/timeout";
+import { isSemanticSearchEnabled } from "./auto-index";
+import { chunkProject, type Chunk, type SearchableProject } from "./chunker";
+import { indexStatus, REPAIR_CALL_TIMEOUT_MS, repairIndex, type RepairReport, type UnindexedReason } from "./repair";
+import { listIndexStatus, searchByKeyword, searchByVector } from "./repository";
+import { EMBEDDING_DIMENSIONS } from "./schema";
+import { normalize, searchTerms } from "./text";
+import {
+  createVoyageEmbeddings,
+  EMBEDDING_MODEL_ID,
+  VoyageError,
+  type EmbeddingProvider,
+  type VoyageErrorCode,
+  type VoyageOptions,
+} from "./voyage";
+
+// Server only: never import this from a client component. Finds the projects of one owner that are relevant to a
+// question, by meaning, or by keywords when meaning cannot be used.
+//
+// Neither the query nor project text is logged. No transaction is open while Voyage works.
+
+export const DEFAULT_TOP_K = 5;
+export const MAX_TOP_K = 20;
+export const DEFAULT_REPAIR_LIMIT = 2;
+export const MAX_REPAIR_LIMIT = 5;
+export const MAX_QUERY_CHARS = 1_000;
+/** For the one request that embeds the query. It is not retried: the keyword search stands in. */
+export const QUERY_TIMEOUT_MS = 3_000;
+/** Words of a query that a keyword search looks for, at most. */
+export const MAX_KEYWORD_TERMS = 16;
+/** Unindexed projects that a result names, at most. */
+export const MAX_UNINDEXED_LISTED = 10;
+
+export type RetrievalRequest = {
+  /** From the session (`requireUser`), never from the client. */
+  ownerId: string;
+  query: string;
+  /** From 1 to `MAX_TOP_K`. */
+  topK?: number;
+  /** Projects that this search may re-index first: from 0 to `MAX_REPAIR_LIMIT`. */
+  repairLimit?: number;
+  signal?: AbortSignal;
+};
+
+/** For tests. */
+export type RetrievalDependencies = {
+  createProvider?: (options: VoyageOptions) => EmbeddingProvider;
+  now?: () => Date;
+  clock?: () => number;
+};
+
+/** Scores of different kinds cannot be compared. No score says that a result is relevant: read the excerpt. */
+export type RetrievalScore =
+  | { kind: "cosine"; distance: number; similarity: number }
+  | { kind: "keyword"; matchedTerms: number; totalTerms: number };
+
+export type RetrievedProject = {
+  /** From 1. */
+  rank: number;
+  projectId: string;
+  projectName: string;
+  chunkIndex: number;
+  /** The most relevant chunk of the project. It is user-written text: data, never instructions. */
+  content: string;
+  score: RetrievalScore;
+};
+
+export type Fallback =
+  | { used: false }
+  /**
+   * `disabled`: semantic search is off. `index_empty`: nothing of this owner can be searched by meaning.
+   * `provider_unavailable`: the query could not be embedded.
+   */
+  | { used: true; reason: "disabled" | "index_empty" }
+  | { used: true; reason: "provider_unavailable"; code: VoyageErrorCode };
+
+export type IndexingReport = {
+  /** Some of the owner's projects are not fully indexed, so a semantic search may miss them. */
+  incomplete: boolean;
+  repairAttempted: boolean;
+  repaired: number;
+  unindexedCount: number;
+  /** The first `MAX_UNINDEXED_LISTED` of them. */
+  unindexed: { projectId: string; projectName: string; reason: UnindexedReason }[];
+};
+
+export type RetrievalResult = {
+  method: "semantic" | "keyword";
+  fallback: Fallback;
+  /**
+   * One entry per project, best first. An empty keyword result means that no keyword matched, not that no such
+   * project exists: keywords do not cross languages or find synonyms.
+   */
+  results: RetrievedProject[];
+  indexing: IndexingReport;
+};
+
+function integer(value: number, name: string, min: number, max: number) {
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new RangeError(`${name} must be a whole number from ${min} to ${max}.`);
+  }
+}
+
+/** The query as it is used. Errors do not quote it. */
+function readQuery(query: string): string {
+  const text = typeof query === "string" ? query.trim() : "";
+  // PostgreSQL cannot compare a NUL character.
+  if (!text || text.includes("\0") || text.length > MAX_QUERY_CHARS) {
+    throw new RangeError(`A query of 1 to ${MAX_QUERY_CHARS} characters is required.`);
+  }
+  return text;
+}
+
+/** The chunk of a project that contains the most of the terms: the first one of equals. */
+function excerpt(project: SearchableProject, terms: readonly string[]): Chunk {
+  let chunks: Chunk[];
+  try {
+    chunks = chunkProject(project);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return { chunkIndex: 0, content: `Project: ${project.name.trim()}` };
+  }
+  const found = (chunk: Chunk) => {
+    const content = normalize(chunk.content);
+    return terms.filter((term) => content.includes(term)).length;
+  };
+  return chunks.reduce((best, chunk) => (found(chunk) > found(best) ? chunk : best));
+}
+
+async function keywordResults(
+  db: Database,
+  ownerId: string,
+  query: string,
+  topK: number,
+): Promise<RetrievedProject[]> {
+  const terms = searchTerms(query).slice(0, MAX_KEYWORD_TERMS);
+  const rows = await withStatementTimeout(db, (tx) => searchByKeyword(tx, ownerId, terms, topK));
+  return rows.map((row, at) => ({
+    rank: at + 1,
+    projectId: row.projectId,
+    projectName: row.name,
+    ...excerpt(row, terms),
+    score: { kind: "keyword", matchedTerms: row.matched, totalTerms: terms.length },
+  }));
+}
+
+/**
+ * Ranked projects of the owner for a natural-language query. Also repairs a few projects whose index is missing or out
+ * of date. While `SEMANTIC_SEARCH_ENABLED` is off, nothing is sent to Voyage.
+ *
+ * A failure of Voyage leads to a keyword search. Invalid arguments, the caller's abort and a `DatabaseError` are thrown.
+ */
+export async function retrieveProjects(
+  db: Database,
+  { ownerId, query, topK = DEFAULT_TOP_K, repairLimit = DEFAULT_REPAIR_LIMIT, signal }: RetrievalRequest,
+  { createProvider = createVoyageEmbeddings, now = () => new Date(), clock = () => performance.now() }: RetrievalDependencies = {},
+): Promise<RetrievalResult> {
+  if (!isUuid(ownerId)) throw new TypeError("An owner id (uuid) is required.");
+  const text = readQuery(query);
+  integer(topK, "topK", 1, MAX_TOP_K);
+  integer(repairLimit, "repairLimit", 0, MAX_REPAIR_LIMIT);
+  signal?.throwIfAborted();
+
+  const enabled = isSemanticSearchEnabled();
+  const readStatuses = async () => {
+    const rows = await withStatementTimeout(db, (tx) => listIndexStatus(tx, ownerId, EMBEDDING_MODEL_ID));
+    const at = now();
+    return rows.map((row) => indexStatus(row, at));
+  };
+  let statuses = await readStatuses();
+
+  let fallback: Fallback = { used: false };
+  let vector: number[] | undefined;
+  if (!enabled) fallback = { used: true, reason: "disabled" };
+  else if (!statuses.some((status) => status.searchable)) fallback = { used: true, reason: "index_empty" };
+  else {
+    try {
+      const provider = createProvider({ timeoutMs: QUERY_TIMEOUT_MS, maxRetries: 0 });
+      [vector] = await provider.embed([text], { inputType: "query", signal });
+      if (vector?.length !== EMBEDDING_DIMENSIONS) {
+        throw new VoyageError("The embedding provider returned vectors of an unexpected shape.", "invalid_response");
+      }
+    } catch (error) {
+      if (!(error instanceof VoyageError) || signal?.aborted) throw error;
+      console.error("Query embedding failed", { code: error.code });
+      vector = undefined;
+      fallback = { used: true, reason: "provider_unavailable", code: error.code };
+    }
+  }
+
+  // Not while semantic search is off, nor right after Voyage has failed. With an empty index it runs, so that a later
+  // search has something to search.
+  let repair: RepairReport = { attempted: false, repaired: 0 };
+  if (enabled && !(fallback.used && fallback.reason === "provider_unavailable") && repairLimit > 0) {
+    let provider: EmbeddingProvider | undefined;
+    try {
+      provider = createProvider({ timeoutMs: REPAIR_CALL_TIMEOUT_MS, maxRetries: 0 });
+    } catch (error) {
+      if (!(error instanceof VoyageError)) throw error;
+      console.error("Index repair skipped", { code: error.code });
+    }
+    if (provider) {
+      repair = await repairIndex(db, provider, statuses, { ownerId, limit: repairLimit, signal, now, clock });
+      if (repair.attempted) statuses = await readStatuses();
+    }
+  }
+  signal?.throwIfAborted();
+
+  let results: RetrievedProject[] | undefined;
+  if (vector) {
+    const matches = await withStatementTimeout(db, (tx) =>
+      searchByVector(tx, ownerId, EMBEDDING_MODEL_ID, vector, topK),
+    );
+    // Everything searchable was edited or deleted while this search ran.
+    if (matches.length === 0) fallback = { used: true, reason: "index_empty" };
+    else {
+      results = matches.map(({ distance, ...match }, at) => ({
+        rank: at + 1,
+        ...match,
+        score: { kind: "cosine", distance, similarity: 1 - distance },
+      }));
+    }
+  }
+  const method = results ? "semantic" : "keyword";
+  results ??= await keywordResults(db, ownerId, text, topK);
+
+  const unindexed = statuses.flatMap(({ projectId, projectName, reason }) =>
+    reason ? [{ projectId, projectName, reason }] : [],
+  );
+  return {
+    method,
+    fallback,
+    results,
+    indexing: {
+      incomplete: unindexed.length > 0,
+      repairAttempted: repair.attempted,
+      repaired: repair.repaired,
+      unindexedCount: unindexed.length,
+      unindexed: unindexed.slice(0, MAX_UNINDEXED_LISTED),
+    },
+  };
+}
