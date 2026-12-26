@@ -55,7 +55,14 @@ commit it.
 
 ## Semantic search index
 
-Search itself is not built yet, and saving a project does not index it. Existing projects can be indexed by hand.
+Search itself is not built yet.
+
+With `SEMANTIC_SEARCH_ENABLED=true` (and `VOYAGE_API_KEY`), a project is indexed after it is created or its name or
+description changes. It is off by default. Indexing runs after the response with Next.js `after()`, which is not a job
+queue: a restart, a time limit or a Voyage failure can leave a project unindexed, and nothing retries it on its own.
+Changing its text again or running the backfill does.
+
+Existing projects can be indexed by hand.
 `DATABASE_URL`, and `VOYAGE_API_KEY` for a real run, must be set in the shell: no environment file is loaded.
 
 ```bash

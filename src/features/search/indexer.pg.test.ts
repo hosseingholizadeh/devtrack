@@ -18,6 +18,7 @@ import * as schema from "@/lib/db/schema";
 import { withStatementTimeout } from "@/lib/db/timeout";
 import { fakeProvider, gate } from "@/test/search";
 import { createTestUser } from "@/test/test-db";
+import { updateProjectDetectingTextChange } from "./auto-index";
 import { runBackfill } from "./backfill";
 import { indexProject } from "./indexer";
 import { listChunks, listIndexTargets, lockProject, type ProjectRef } from "./repository";
@@ -134,6 +135,28 @@ describe.skipIf(!url)("indexing on real PostgreSQL", { timeout: 30_000 }, () => 
     expect(results.filter((result) => result.status === "indexed")).toHaveLength(1);
     expect(results.filter((result) => result.status === "unchanged")).toHaveLength(9);
     expect(await contents(ref)).toEqual(["Project: Atlas\nSame."]);
+  });
+
+  test("compares a save with the text it really replaces, after waiting for a concurrent one", async () => {
+    vi.stubEnv("SEMANTIC_SEARCH_ENABLED", "true");
+    const ref = await project("Atlas", "First.");
+    const [written, release] = [gate(), gate()];
+    const other = withStatementTimeout(db, async (tx) => {
+      await tx.update(projects).set({ description: "Second." }).where(eq(projects.id, ref.projectId));
+      written.open();
+      await release.opened;
+    });
+    await written.opened;
+
+    // Saves the text that was there before the other, still uncommitted, save.
+    const input = { name: "Atlas", description: "First.", status: "active", startDate: null, dueDate: null } as const;
+    const saving = updateProjectDetectingTextChange(db, ref.ownerId, ref.projectId, input);
+    await sleep(500);
+    release.open();
+    await other;
+
+    expect(await saving).toMatchObject({ textChanged: true, project: { description: "First." } });
+    vi.unstubAllEnvs();
   });
 
   test("makes an edit wait while the lock of a write is held", async () => {
