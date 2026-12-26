@@ -56,6 +56,9 @@ describe.skipIf(!url)("real PostgreSQL", () => {
     await admin.query(`drop database if exists ${databaseName} with (force)`);
     await admin.query(`create database ${databaseName}`);
     pool = new Pool({ connectionString: connection(databaseName), max: 10 });
+    // `end()` resolves before the connections have closed, so the forced drop in `afterAll` can still terminate them.
+    // The pool reports that as an "error" event, which fails the run when nobody listens.
+    pool.on("error", () => {});
     db = drizzle(pool, { schema }) as unknown as Database;
     await migrate(db as unknown as ReturnType<typeof drizzle>, { migrationsFolder: "./drizzle" });
     const owner = await createTestUser(db);
