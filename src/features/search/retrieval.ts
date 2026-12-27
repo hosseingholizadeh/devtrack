@@ -1,11 +1,18 @@
 import { isUuid } from "@/features/projects/validation";
 import type { Database } from "@/lib/db/client";
 import { withStatementTimeout } from "@/lib/db/timeout";
+import { logEvent, since } from "@/lib/events";
 import { isSemanticSearchEnabled } from "./auto-index";
 import { chunkProject, type Chunk, type SearchableProject } from "./chunker";
 import { activeCooldown, startCooldown } from "./cooldown";
-import { indexStatus, REPAIR_CALL_TIMEOUT_MS, repairIndex, type RepairReport, type UnindexedReason } from "./repair";
-import { listIndexStatus, searchByKeyword, searchByVector } from "./repository";
+import {
+  readIndexStatuses,
+  REPAIR_CALL_TIMEOUT_MS,
+  repairIndex,
+  type RepairReport,
+  type UnindexedReason,
+} from "./repair";
+import { searchByKeyword, searchByVector } from "./repository";
 import { EMBEDDING_DIMENSIONS } from "./schema";
 import { normalize, searchTerms } from "./text";
 import {
@@ -99,7 +106,8 @@ export type RetrievalResult = {
   method: "semantic" | "keyword";
   fallback: Fallback;
   /**
-   * One entry per project, best first. An empty keyword result means that no keyword matched, not that no such
+   * One entry per project, best first. A semantic result can hold keyword matches too (see `mergeResults`): each
+   * score says which kind it is. An empty keyword result means that no keyword matched, not that no such
    * project exists: keywords do not cross languages or find synonyms.
    */
   results: RetrievedProject[];
@@ -147,8 +155,12 @@ export type PreparedRetrieval = {
   vector?: number[];
   fallback: Fallback;
   indexing: IndexingReport;
+  /** Projects with nothing current to search by meaning: keywords cover them. */
+  unsearchable?: string[];
   /** How many projects the owner has, when preparing read them: not while semantic search is off. */
   totalProjects?: number;
+  /** How long preparing took. */
+  prepareMs?: number;
 };
 
 async function keywordResults(
@@ -156,9 +168,10 @@ async function keywordResults(
   ownerId: string,
   query: string,
   topK: number,
+  projectIds?: readonly string[],
 ): Promise<RetrievedProject[]> {
   const terms = searchTerms(query).slice(0, MAX_KEYWORD_TERMS);
-  const rows = await searchByKeyword(tx, ownerId, terms, topK);
+  const rows = await searchByKeyword(tx, ownerId, terms, topK, projectIds);
   return rows.map((row, at) => ({
     rank: at + 1,
     projectId: row.projectId,
@@ -166,6 +179,28 @@ async function keywordResults(
     ...excerpt(row, terms),
     score: { kind: "keyword", matchedTerms: row.matched, totalTerms: terms.length },
   }));
+}
+
+/**
+ * Semantic matches with the keyword matches among the projects that could not be searched by meaning. The two kinds of
+ * score cannot be compared, so they take turns, the closest semantic match first. Keyword matches get at most half of
+ * `topK`, and more only where there are too few semantic matches to fill it. Each project appears once.
+ */
+export function mergeResults(
+  semantic: readonly RetrievedProject[],
+  keyword: readonly RetrievedProject[],
+  topK: number,
+): RetrievedProject[] {
+  const found = new Set(semantic.map((result) => result.projectId));
+  const added = keyword.filter((result) => !found.has(result.projectId));
+  const take = Math.min(added.length, Math.max(Math.floor(topK / 2), topK - semantic.length));
+  const kept = semantic.slice(0, topK - take);
+  const merged: RetrievedProject[] = [];
+  for (let at = 0; at < Math.max(kept.length, take); at++) {
+    if (at < kept.length) merged.push(kept[at]);
+    if (at < take) merged.push(added[at]);
+  }
+  return merged.map((result, at) => ({ ...result, rank: at + 1 }));
 }
 
 /**
@@ -186,14 +221,12 @@ export async function prepareRetrieval(
   integer(topK, "topK", 1, MAX_TOP_K);
   integer(repairLimit, "repairLimit", 0, MAX_REPAIR_LIMIT);
   signal?.throwIfAborted();
+  const started = performance.now();
 
-  const enabled = isSemanticSearchEnabled();
-  const readStatuses = async () => {
-    const rows = await withStatementTimeout(db, (tx) => listIndexStatus(tx, ownerId, EMBEDDING_MODEL_ID));
-    const at = now();
-    return rows.map((row) => indexStatus(row, at));
-  };
-  // Reading the state costs every name and description of the owner, for nothing while semantic search is off.
+  const enabled = isSemanticSearchEnabled(ownerId);
+  const readStatuses = (projectIds?: readonly string[]) =>
+    readIndexStatuses(db, ownerId, EMBEDDING_MODEL_ID, now, projectIds);
+  // Reading the state costs a hash of every description of the owner, for nothing while semantic search is off.
   let statuses = enabled ? await readStatuses() : [];
 
   let fallback: Fallback = { used: false };
@@ -212,7 +245,7 @@ export async function prepareRetrieval(
     } catch (error) {
       if (!(error instanceof VoyageError) || signal?.aborted) throw error;
       console.error("Query embedding failed", { code: error.code });
-      startCooldown(error.code, now());
+      startCooldown(error.code, now(), error.retryAfterMs);
       vector = undefined;
       fallback = { used: true, reason: "provider_unavailable", code: error.code };
     }
@@ -221,7 +254,7 @@ export async function prepareRetrieval(
   // Not while semantic search is off, during a cooldown, nor right after Voyage has failed. With an empty index it runs,
   // so that a later search has something to search.
   const failedNow = fallback.used && fallback.reason === "provider_unavailable";
-  let repair: RepairReport = { attempted: false, repaired: 0 };
+  let repair: RepairReport = { attempted: false, repaired: 0, projectIds: [], failed: 0 };
   if (enabled && !cooling && !failedNow && repairLimit > 0) {
     let provider: EmbeddingProvider | undefined;
     try {
@@ -231,9 +264,24 @@ export async function prepareRetrieval(
       console.error("Index repair skipped", { code: error.code });
     }
     if (provider) {
+      const repairStarted = performance.now();
       repair = await repairIndex(db, provider, statuses, { ownerId, limit: repairLimit, signal, now, clock });
-      if (repair.accountFailure) startCooldown(repair.accountFailure, now());
-      if (repair.attempted) statuses = await readStatuses();
+      if (repair.accountFailure) startCooldown(repair.accountFailure, now(), repair.retryAfterMs);
+      if (repair.attempted) {
+        logEvent("search.repair", {
+          tried: repair.projectIds.length,
+          repaired: repair.repaired,
+          failed: repair.failed,
+          accountFailure: repair.accountFailure,
+          durationMs: since(repairStarted),
+        });
+        // Only the projects that were tried have changed. One that is no longer returned has been deleted.
+        const after = new Map((await readStatuses(repair.projectIds)).map((status) => [status.projectId, status]));
+        const tried = new Set(repair.projectIds);
+        statuses = statuses.flatMap((status) =>
+          tried.has(status.projectId) ? (after.get(status.projectId) ?? []) : status,
+        );
+      }
     }
   }
   signal?.throwIfAborted();
@@ -254,7 +302,9 @@ export async function prepareRetrieval(
       unindexedCount: enabled ? unindexed.length : null,
       unindexed: unindexed.slice(0, MAX_UNINDEXED_LISTED),
     },
+    unsearchable: statuses.filter((status) => !status.searchable).map((status) => status.projectId),
     totalProjects: enabled ? statuses.length : undefined,
+    prepareMs: since(started),
   };
 }
 
@@ -262,9 +312,28 @@ export async function prepareRetrieval(
  * The search itself: database reads only, scoped to the prepared owner. Run it inside `withStatementTimeout`. The
  * indexing report is the one taken while preparing.
  */
-export async function searchPrepared(
+export async function searchPrepared(tx: Database, prepared: PreparedRetrieval): Promise<RetrievalResult> {
+  const started = performance.now();
+  const result = await runSearch(tx, prepared);
+  const { method, fallback, results, indexing } = result;
+  logEvent("search.completed", {
+    method,
+    fallback: fallback.used ? fallback.reason : undefined,
+    code: fallback.used && fallback.reason === "provider_unavailable" ? fallback.code : undefined,
+    results: results.length,
+    keywordResults: results.filter((result) => result.score.kind === "keyword").length,
+    incomplete: indexing.incomplete,
+    unindexed: indexing.unindexedCount,
+    repaired: indexing.repaired,
+    prepareMs: prepared.prepareMs,
+    searchMs: since(started),
+  });
+  return result;
+}
+
+async function runSearch(
   tx: Database,
-  { ownerId, query, topK, vector, fallback, indexing }: PreparedRetrieval,
+  { ownerId, query, topK, vector, fallback, indexing, unsearchable = [] }: PreparedRetrieval,
 ): Promise<RetrievalResult> {
   if (vector) {
     const matches = await searchByVector(tx, ownerId, EMBEDDING_MODEL_ID, vector, topK);
@@ -274,7 +343,9 @@ export async function searchPrepared(
         ...match,
         score: { kind: "cosine" as const, distance, similarity: 1 - distance },
       }));
-      return { method: "semantic", fallback, results, indexing };
+      // Without this, a project that is not indexed yet could not be found while others are.
+      const others = unsearchable.length ? await keywordResults(tx, ownerId, query, topK, unsearchable) : [];
+      return { method: "semantic", fallback, results: mergeResults(results, others, topK), indexing };
     }
     // Everything searchable was edited or deleted while this search ran.
     fallback = { used: true, reason: "index_empty" };

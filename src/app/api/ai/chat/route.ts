@@ -7,6 +7,7 @@ import { readAuthConfig } from "@/features/auth/config";
 import { getCurrentUser } from "@/features/auth/session";
 import { getDb } from "@/lib/db/client";
 import { CommitOutcomeUnknownError, DatabaseError, withStatementTimeout } from "@/lib/db/timeout";
+import { logEvent, since } from "@/lib/events";
 
 // Above the 45 s the model calls of a turn may take (`TURN_TIMEOUT_MS`), leaving time for the database.
 export const maxDuration = 60;
@@ -38,9 +39,14 @@ const FAILURES: Record<FailureReason, keyof typeof ERRORS> = {
 const respond = (body: unknown, status: number, headers: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
 
+/** The error code of a failed response, for its `assistant.request` event. */
+const codes = new WeakMap<Response, string>();
+
 function failure(code: keyof typeof ERRORS, headers?: Record<string, string>) {
   const [status, message] = ERRORS[code];
-  return respond({ error: { code, message } }, status, headers);
+  const response = respond({ error: { code, message } }, status, headers);
+  codes.set(response, code);
+  return response;
 }
 
 /** Never logs the error itself: its message can hold queries, parameters or configuration. */
@@ -114,6 +120,13 @@ async function chat(request: Request): Promise<Response> {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const started = performance.now();
+  const response = await handle(request);
+  logEvent("assistant.request", { status: response.status, code: codes.get(response), durationMs: since(started) });
+  return response;
+}
+
+async function handle(request: Request): Promise<Response> {
   try {
     return await chat(request);
   } catch (error) {

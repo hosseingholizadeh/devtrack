@@ -7,6 +7,8 @@ export type ProjectStatus = (typeof projectStatuses)[number];
 
 export const projectStatusEnum = pgEnum("project_status", projectStatuses);
 
+// The table also has a generated column that is not declared here, so that reading a project never loads it:
+// `search_text`, the normalized name and description that the keyword search matches (migration 0004).
 export const projects = pgTable(
   "projects",
   {

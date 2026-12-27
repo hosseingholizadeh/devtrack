@@ -139,6 +139,7 @@ describe.skipIf(!url)("indexing on real PostgreSQL", { timeout: 30_000 }, () => 
 
   test("compares a save with the text it really replaces, after waiting for a concurrent one", async () => {
     vi.stubEnv("SEMANTIC_SEARCH_ENABLED", "true");
+    vi.stubEnv("SEMANTIC_SEARCH_OWNER_IDS", "*");
     const ref = await project("Atlas", "First.");
     const [written, release] = [gate(), gate()];
     const other = withStatementTimeout(db, async (tx) => {
@@ -193,12 +194,16 @@ describe.skipIf(!url)("indexing on real PostgreSQL", { timeout: 30_000 }, () => 
     const script = (args: string[]) =>
       new Promise<{ status: number | null; output: string }>((resolve) => {
         const child = spawn(process.execPath, ["--import", MOCK_VOYAGE, "scripts/backfill-search-index.mjs", ...args], {
-          env: { ...process.env, DATABASE_URL: connection(), VOYAGE_API_KEY: "test-key-not-real" },
+          env: {
+            ...process.env,
+            DATABASE_URL: connection(),
+            VOYAGE_API_KEY: "test-key-not-real",
+            SEMANTIC_SEARCH_OWNER_IDS: "*",
+          },
         });
         let output = "";
         child.stdout.on("data", (data) => (output += data));
         child.stderr.on("data", (data) => (output += data));
-        // A test database on another host, as in a container network, needs the flag.
         child.on("close", (status) => resolve({ status, output }));
       });
 
@@ -206,7 +211,16 @@ describe.skipIf(!url)("indexing on real PostgreSQL", { timeout: 30_000 }, () => 
     expect(dry.output).toContain("Would index: 1");
     expect(await contents(ref)).toEqual([]);
 
-    const real = await script(["--execute", `--project=${ref.projectId}`]);
+    const { hostname, port, pathname } = new URL(connection());
+    const real = await script([
+      "--execute",
+      `--project=${ref.projectId}`,
+      "--environment=local",
+      `--confirm=local:${hostname}:${port || 5432}${pathname}`,
+      "--while-disabled",
+      // A test database on another host, as in a container network, needs the flag.
+      "--allow-remote",
+    ]);
     expect(real.output).toContain(`${ref.projectId}  indexed`);
     expect(real.output).toContain("Indexed: 1\nUnchanged: 0\nSkipped: 0\nFailed: 0");
     expect(real.status).toBe(0);
@@ -233,9 +247,12 @@ describe.skipIf(!url)("indexing on real PostgreSQL", { timeout: 30_000 }, () => 
         minIntervalMs: 21_000,
       });
 
-      const report = await runBackfill(db, MODEL, provider, { projectIds: refs.map((ref) => ref.projectId) });
+      const report = await runBackfill(db, MODEL, provider, {
+        allowedOwners: "*",
+        projectIds: refs.map((ref) => ref.projectId),
+      });
       expect(report).toMatchObject({ indexed: 3, failed: 0 });
-      expect(await runBackfill(db, MODEL, provider)).toMatchObject({ indexed: 0, unchanged: 3 });
+      expect(await runBackfill(db, MODEL, provider, { allowedOwners: "*" })).toMatchObject({ indexed: 0, unchanged: 3 });
 
       const { rows } = await pool.query(
         `select count(*)::int as chunks, min(vector_dims(embedding)) as dimensions,

@@ -38,6 +38,7 @@ beforeEach(async () => {
   stranger = await createTestUser(db, `stranger${users}@example.com`);
   resetCooldown();
   vi.stubEnv("SEMANTIC_SEARCH_ENABLED", "true");
+  vi.stubEnv("SEMANTIC_SEARCH_OWNER_IDS", "*");
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {

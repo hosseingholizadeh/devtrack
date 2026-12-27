@@ -11,6 +11,7 @@ import { BODY_MAX_BYTES } from "@/features/assistant/request";
 import { assistantUsage, conversations, messages } from "@/features/assistant/schema";
 import { getCurrentUser } from "@/features/auth/session";
 import { projects } from "@/features/projects/schema";
+import { setEventSink } from "@/lib/events";
 import { getDb, type Database } from "@/lib/db/client";
 import { CommitOutcomeUnknownError } from "@/lib/db/timeout";
 import { createTestDb, createTestUser } from "@/test/test-db";
@@ -157,6 +158,49 @@ const start = async () => ((await (await post()).json()) as { conversationId: st
 
 test("allows the model deadline to run out before the platform stops the route", () => {
   expect(maxDuration).toBe(60);
+});
+
+describe("events", () => {
+  const events: Record<string, unknown>[] = [];
+  const lines: string[] = [];
+  beforeEach(() => {
+    events.length = lines.length = 0;
+    setEventSink((line) => {
+      lines.push(line);
+      events.push(JSON.parse(line));
+    });
+  });
+  afterEach(() => setEventSink(undefined));
+  const named = (name: string) => events.filter((event) => event.event === name);
+
+  test("count a request, its turn and its tool calls, without the question or project data", async () => {
+    expect((await post({ message: "SECRET-QUESTION" })).status).toBe(200);
+
+    expect(named("assistant.request")).toEqual([expect.objectContaining({ status: 200 })]);
+    expect(named("assistant.turn")).toEqual([
+      expect.objectContaining({ status: "answered", modelCalls: 2, toolCalls: 1, inputTokens: 2, outputTokens: 2 }),
+    ]);
+    expect(named("assistant.tool")).toEqual([expect.objectContaining({ tool: "list_projects", outcome: "ok" })]);
+    expect(lines.join()).not.toMatch(/SECRET-QUESTION|Mine|You have/);
+  });
+
+  test("tell a refused request apart by its code", async () => {
+    signIn(null);
+    await post();
+
+    expect(named("assistant.request")).toEqual([expect.objectContaining({ status: 401, code: "unauthenticated" })]);
+    expect(named("assistant.turn")).toEqual([]);
+  });
+
+  test("record why the model provider failed", async () => {
+    provider(() => json({ type: "error", error: { type: "api_error", message: "boom" } }, 500));
+    await post();
+
+    expect(named("assistant.turn")).toEqual([
+      expect.objectContaining({ status: "failed", reason: "provider_error", modelCalls: 1 }),
+    ]);
+    expect(named("assistant.request")).toEqual([expect.objectContaining({ status: 502, code: "provider_error" })]);
+  });
 });
 
 describe("access", () => {

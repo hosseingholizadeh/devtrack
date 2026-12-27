@@ -1,14 +1,19 @@
 import type { Database } from "@/lib/db/client";
 import { withStatementTimeout } from "@/lib/db/timeout";
+import { logEvent, since } from "@/lib/events";
+import { describeError } from "@/lib/log";
 import { chunkProject, sourceHash, type Chunk } from "./chunker";
 import {
   chunkStats,
   getState,
   isComplete,
   lockProject,
+  matchesRecordedCount,
   readForIndexing,
+  recordChunkCount,
   replaceChunks,
   saveState,
+  type EmbeddingState,
   type ProjectRef,
 } from "./repository";
 import { EMBEDDING_DIMENSIONS } from "./schema";
@@ -48,6 +53,8 @@ export type IndexResult =
       retryable: boolean;
       /** The account or the setup is at fault: the next project would fail too. */
       account: boolean;
+      /** What Voyage asked for, when it did. */
+      retryAfterMs?: number;
     };
 
 export type IndexOptions = {
@@ -87,7 +94,51 @@ export async function indexProject(
   db: Database,
   provider: EmbeddingProvider,
   ref: ProjectRef,
-  { signal, retryFailed = false, share, now = () => new Date() }: IndexOptions = {},
+  options: IndexOptions = {},
+): Promise<IndexResult> {
+  const started = performance.now();
+  const report = (outcome: string, details: { reason?: string; code?: string; chunks?: number } = {}) =>
+    logEvent("index.project", { projectId: ref.projectId, outcome, ...details, durationMs: since(started) });
+  try {
+    const result = await bringUpToDate(db, provider, ref, options);
+    report(result.status, {
+      ...(result.status === "indexed" && { chunks: result.chunks }),
+      ...(result.status === "skipped" && { reason: result.reason }),
+      ...(result.status === "failed" && { code: result.code }),
+    });
+    return result;
+  } catch (error) {
+    const { name, code } = describeError(error);
+    report("error", { code: code ?? name });
+    throw error;
+  }
+}
+
+/**
+ * Whether what is stored is all of this text. The text is chunked again only when the recorded count cannot tell, and
+ * what that finds is recorded.
+ */
+async function isStored(
+  tx: Database,
+  ref: ProjectRef,
+  model: string,
+  hash: string,
+  project: { name: string; description: string | null },
+  state: Pick<EmbeddingState, "indexedHash" | "chunkCount"> | null | undefined,
+): Promise<boolean> {
+  if (state?.indexedHash !== hash) return false;
+  const stats = await chunkStats(tx, ref, model);
+  if (matchesRecordedCount(state.chunkCount, stats)) return true;
+  if (!isComplete(project, stats)) return false;
+  await recordChunkCount(tx, ref.ownerId, model, [{ projectId: ref.projectId, hash, count: stats.count }]);
+  return true;
+}
+
+async function bringUpToDate(
+  db: Database,
+  provider: EmbeddingProvider,
+  ref: ProjectRef,
+  { signal, retryFailed = false, share, now = () => new Date() }: IndexOptions,
 ): Promise<IndexResult> {
   const { model } = provider;
   const project = await withStatementTimeout(db, (tx) => readForIndexing(tx, ref, model));
@@ -96,7 +147,7 @@ export async function indexProject(
   const hash = sourceHash(project);
   const { state } = project;
   // The hash alone does not show that the chunks are all still there.
-  if (state?.indexedHash === hash && isComplete(project, await withStatementTimeout(db, (tx) => chunkStats(tx, ref, model)))) {
+  if (state?.indexedHash === hash && (await withStatementTimeout(db, (tx) => isStored(tx, ref, model, hash, project, state)))) {
     return { status: "unchanged" };
   }
   if (state && !retryFailed) {
@@ -126,7 +177,8 @@ async function embedAndStore(
     const code = failureCode(error);
     const account = ACCOUNT.has(code);
     if (!account) await recordFailure(db, ref, model, hash, code, now());
-    return { status: "failed", code, retryable: !PERMANENT.has(code), account };
+    const retryAfterMs = error instanceof VoyageError ? error.retryAfterMs : undefined;
+    return { status: "failed", code, retryable: !PERMANENT.has(code), account, ...(retryAfterMs && { retryAfterMs }) };
   }
 
   return withStatementTimeout(db, async (tx): Promise<IndexResult> => {
@@ -134,15 +186,14 @@ async function embedAndStore(
     if (!current) return { status: "skipped", reason: "not_found" };
     if (sourceHash(current) !== hash) return { status: "skipped", reason: "outdated" };
     // Another run stored this text while this one was embedding it.
-    if ((await getState(tx, ref, model))?.indexedHash === hash && isComplete(current, await chunkStats(tx, ref, model))) {
-      return { status: "unchanged" };
-    }
+    if (await isStored(tx, ref, model, hash, current, await getState(tx, ref, model))) return { status: "unchanged" };
 
     await replaceChunks(tx, ref.projectId, model, chunks);
     await saveState(tx, {
       projectId: ref.projectId,
       model,
       indexedHash: hash,
+      chunkCount: chunks.length,
       attemptedHash: hash,
       attempts: 0,
       lastErrorCode: null,
@@ -191,16 +242,19 @@ async function recordFailure(
     if (!current || sourceHash(current) !== hash) return;
     const state = await getState(tx, ref, model);
     // Stored in full by another run. With chunks missing, the failure counts: it is what delays the next repair.
-    if (state?.indexedHash === hash && isComplete(current, await chunkStats(tx, ref, model))) return;
+    if (await isStored(tx, ref, model, hash, current, state)) return;
     const attempts = state?.attemptedHash === hash ? state.attempts + 1 : 1;
+    const retryAt = nextAttemptAt(code, attempts, now);
+    logEvent("index.failure_recorded", { projectId: ref.projectId, code, attempts, parked: !retryAt });
     await saveState(tx, {
       projectId: ref.projectId,
       model,
       indexedHash: state?.indexedHash ?? null,
+      chunkCount: state?.chunkCount ?? null,
       attemptedHash: hash,
       attempts,
       lastErrorCode: code,
-      nextAttemptAt: nextAttemptAt(code, attempts, now),
+      nextAttemptAt: retryAt,
       indexedAt: state?.indexedAt ?? null,
     });
   });

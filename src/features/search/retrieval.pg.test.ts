@@ -50,6 +50,7 @@ describe.skipIf(!url)("retrieval on real PostgreSQL", { timeout: 30_000 }, () =>
   });
   beforeEach(async () => {
     vi.stubEnv("SEMANTIC_SEARCH_ENABLED", "true");
+    vi.stubEnv("SEMANTIC_SEARCH_OWNER_IDS", "*");
     await pool.query("delete from projects");
   });
   afterEach(() => {

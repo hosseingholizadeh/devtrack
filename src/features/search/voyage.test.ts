@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Every response here is made up: nothing calls Voyage.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { setEventSink } from "@/lib/events";
 import { describeError } from "@/lib/log";
 import {
   createVoyageEmbeddings,
@@ -10,6 +11,7 @@ import {
   MAX_RETRY_WAIT_MS,
   VOYAGE_URL,
   VoyageError,
+  withJitter,
   type VoyageErrorCode,
   type VoyageOptions,
 } from "./voyage";
@@ -152,8 +154,11 @@ describe("failures", () => {
   test.each<[number, VoyageErrorCode]>([
     [400, "rejected"],
     [401, "unauthorized"],
+    [402, "unauthorized"],
     [403, "unauthorized"],
     [404, "unavailable"],
+    [413, "rejected"],
+    [422, "rejected"],
   ])("a %i is not retried", async (status, code) => {
     const send = fake(failure(status));
     expect((await failed(run(send), code)).status).toBe(status);
@@ -168,6 +173,44 @@ describe("failures", () => {
       [3000, undefined],
       [2000, undefined],
     ]);
+  });
+
+  test.each<[number, VoyageErrorCode]>([
+    [429, "rate_limited"],
+    [500, "unavailable"],
+    [503, "unavailable"],
+  ])("a %i that goes on is reported as %s", async (status, code) => {
+    const send = fake(failure(status), failure(status));
+    expect((await failed(run(send), code)).status).toBe(status);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  test("says how long Voyage asked to be left alone", async () => {
+    const error = await failed(run(fake(failure(429, { "retry-after": "90" }))), "rate_limited");
+    expect(error.retryAfterMs).toBe(90_000);
+  });
+
+  test("a wait is lengthened at random, never shortened", () => {
+    expect([withJitter(1000, () => 0), withJitter(1000, () => 0.5), withJitter(1000, () => 1)]).toEqual([
+      1000, 1125, 1250,
+    ]);
+  });
+
+  test("each batch is reported once, by its outcome and counts, with neither key nor text", async () => {
+    const lines: string[] = [];
+    setEventSink((line) => lines.push(line));
+    try {
+      await run(fake(failure(503)));
+      await failed(run(fake(failure(401))), "unauthorized");
+    } finally {
+      setEventSink(undefined);
+    }
+
+    expect(lines.map((line) => JSON.parse(line))).toEqual([
+      expect.objectContaining({ event: "voyage.request", inputType: "document", texts: 1, outcome: "ok", attempts: 2 }),
+      expect.objectContaining({ outcome: "unauthorized", status: 401, attempts: 1 }),
+    ]);
+    expect(lines.join()).not.toMatch(/canary/);
   });
 
   test("retries end, once by default", async () => {

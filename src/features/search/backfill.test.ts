@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { spawnSync } from "node:child_process";
 import { eq } from "drizzle-orm";
-import { afterEach, beforeAll, afterAll, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, afterAll, describe, expect, test, vi } from "vitest";
 import { projects } from "@/features/projects/schema";
 import type { Database } from "@/lib/db/client";
 import { failingProvider, fakeProvider } from "@/test/search";
@@ -41,8 +41,8 @@ describe("the backfill", { timeout: 60_000 }, () => {
     }
     return ids;
   }
-  const backfill = (options: BackfillOptions = {}, provider = fakeProvider().provider) =>
-    runBackfill(db, MODEL, provider, options);
+  const backfill = (options: Partial<BackfillOptions> = {}, provider = fakeProvider().provider) =>
+    runBackfill(db, MODEL, provider, { allowedOwners: "*", ...options });
   const stored = async () => [
     ...(await db.select().from(projectEmbeddings)),
     ...(await db.select().from(projectEmbeddingState)),
@@ -70,7 +70,7 @@ describe("the backfill", { timeout: 60_000 }, () => {
   test("on a dry run calls nobody and writes nothing", async () => {
     await add(3);
 
-    const report = await runBackfill(db, MODEL, undefined, { dryRun: true, limit: 2 });
+    const report = await runBackfill(db, MODEL, undefined, { allowedOwners: "*", dryRun: true, limit: 2 });
 
     expect(report).toMatchObject({ wouldIndex: 2, indexed: 0, skipped: 1, reasons: { over_limit: 1 } });
     expect(await stored()).toEqual([]);
@@ -101,7 +101,7 @@ describe("the backfill", { timeout: 60_000 }, () => {
   test("refuses bad options before doing anything", async () => {
     await expect(backfill({ projectIds: ["nonsense"] })).rejects.toThrow(TypeError);
     await expect(backfill({ limit: 0 })).rejects.toThrow(TypeError);
-    await expect(runBackfill(db, MODEL, undefined)).rejects.toThrow(TypeError);
+    await expect(runBackfill(db, MODEL, undefined, { allowedOwners: "*" })).rejects.toThrow(TypeError);
     await expect(backfill({}, fakeProvider({ model: "other" }).provider)).rejects.toThrow(TypeError);
   });
 
@@ -184,6 +184,160 @@ describe("the backfill", { timeout: 60_000 }, () => {
 
     await expect(backfill({ signal: interrupt.signal }, provider)).rejects.toMatchObject({ name: "AbortError" });
     expect(calls).toHaveLength(1);
+  });
+
+  describe("for one owner, in batches", () => {
+    const chunkOwners = async () =>
+      (
+        await db
+          .select({ ownerId: projects.ownerId })
+          .from(projectEmbeddings)
+          .innerJoin(projects, eq(projects.id, projectEmbeddings.projectId))
+      ).map((row) => row.ownerId);
+
+    test("sends only that owner's text, even when asked for another's project by id", async () => {
+      await add(2);
+      const [theirs] = await add(1, other);
+      await db.update(projects).set({ name: "THEIRS" }).where(eq(projects.id, theirs));
+      const { provider, calls } = fakeProvider();
+
+      expect(await backfill({ ownerId: owner }, provider)).toMatchObject({ indexed: 2, pending: 0 });
+      expect(await backfill({ ownerId: owner, projectIds: [theirs] }, provider)).toMatchObject({
+        indexed: 0,
+        reasons: { not_found: 1 },
+      });
+
+      expect(calls.flat().join()).not.toContain("THEIRS");
+      expect(await chunkOwners()).toEqual([owner, owner]);
+      await expect(backfill({ ownerId: "everyone" })).rejects.toThrow(TypeError);
+    });
+
+    test("estimates what a batch and everything pending would send, without sending it", async () => {
+      await add(3);
+      const characters = `Project: P0\n${SECRET}`.length;
+
+      const report = await runBackfill(db, MODEL, undefined, { allowedOwners: "*", dryRun: true, limit: 2 });
+
+      expect(report).toMatchObject({
+        wouldIndex: 2,
+        pending: 1,
+        estimate: {
+          batch: { projects: 2, chunks: 2, characters: 2 * characters, requests: 2 },
+          all: { projects: 3, chunks: 3, characters: 3 * characters, requests: 3 },
+        },
+      });
+      expect(JSON.stringify(report)).not.toContain("Initech");
+    });
+
+    test("goes on where the last run stopped, and then has nothing to do", async () => {
+      await add(5);
+      const { provider, calls } = fakeProvider();
+
+      expect(await backfill({ limit: 2 }, provider)).toMatchObject({ indexed: 2, pending: 3 });
+      expect(await backfill({ limit: 2 }, provider)).toMatchObject({ indexed: 2, unchanged: 2, pending: 1 });
+      expect(await backfill({ limit: 2 }, provider)).toMatchObject({ indexed: 1, unchanged: 4, pending: 0 });
+      const before = await stored();
+      expect(await backfill({ limit: 2 }, provider)).toMatchObject({ indexed: 0, unchanged: 5, pending: 0 });
+
+      expect(calls).toHaveLength(5);
+      expect(await stored()).toEqual(before);
+    });
+
+    test("counts what an early stop left as pending", async () => {
+      await add(4);
+
+      expect(await backfill({}, failingProvider("rate_limited").provider)).toMatchObject({ failed: 1, pending: 3 });
+    });
+
+    test("keeps the index a project had when indexing its new text fails", async () => {
+      const [id] = await add(1);
+      await backfill();
+      const chunks = await db.select().from(projectEmbeddings);
+      await db.update(projects).set({ description: "Changed." }).where(eq(projects.id, id));
+
+      expect(await backfill({}, failingProvider("unavailable").provider)).toMatchObject({ failed: 1 });
+
+      expect(await db.select().from(projectEmbeddings)).toEqual(chunks);
+    });
+
+    test("puts back chunks that went missing", async () => {
+      await add(1);
+      await backfill();
+      await db.delete(projectEmbeddings);
+
+      expect(await backfill()).toMatchObject({ indexed: 1, unchanged: 0 });
+      expect(await db.select().from(projectEmbeddings)).toHaveLength(1);
+    });
+
+    test("records the chunk count of older rows, sending nothing and only when executing", async () => {
+      await add(2);
+      await backfill();
+      await db.update(projectEmbeddingState).set({ chunkCount: null });
+      const counts = async () => (await db.select().from(projectEmbeddingState)).map((row) => row.chunkCount);
+
+      expect(await backfill({ dryRun: true })).toMatchObject({ unchanged: 2, wouldIndex: 0 });
+      expect(await counts()).toEqual([null, null]);
+
+      const { provider, calls } = fakeProvider();
+      expect(await backfill({}, provider)).toMatchObject({ unchanged: 2, indexed: 0 });
+      expect(await counts()).toEqual([1, 1]);
+      expect(calls).toEqual([]);
+    });
+  });
+});
+
+describe("the backfill's owner allowlist", { timeout: 60_000 }, () => {
+  let db: Database;
+  let close: () => Promise<void>;
+  let listed: string;
+  let unlisted: string;
+  let mine: string;
+  let theirs: string;
+
+  beforeAll(async () => {
+    ({ db, close } = await createTestDb());
+    listed = await createTestUser(db);
+    unlisted = await createTestUser(db, "other@example.com");
+  }, 60_000);
+  afterAll(() => close?.());
+  beforeEach(async () => {
+    await db.delete(projects);
+    const add = async (ownerId: string, name: string) =>
+      (await db.insert(projects).values({ ownerId, name }).returning())[0].id;
+    mine = await add(listed, "Listed");
+    theirs = await add(unlisted, "Unlisted");
+  });
+
+  test.each<[string, () => Partial<BackfillOptions>]>([
+    ["everything", () => ({})],
+    ["the unlisted owner", () => ({ ownerId: unlisted })],
+    ["the unlisted owner's project", () => ({ projectIds: [theirs] })],
+  ])("sends nothing of an unlisted owner when asked for %s", async (_, scope) => {
+    for (const dryRun of [true, false]) {
+      const { provider, calls } = fakeProvider();
+
+      const report = await runBackfill(db, MODEL, provider, { ...scope(), allowedOwners: [listed], dryRun });
+
+      expect(report.reasons).toEqual({ not_allowed: 1 });
+      expect(calls.flat().join()).not.toContain("Unlisted");
+    }
+  });
+
+  test("indexes the listed owners, and nothing for an empty list", async () => {
+    const { provider, calls } = fakeProvider();
+
+    expect(await runBackfill(db, MODEL, provider, { allowedOwners: [] })).toMatchObject({
+      indexed: 0,
+      estimate: { all: { projects: 0 } },
+      reasons: { not_allowed: 2 },
+    });
+    expect(calls).toEqual([]);
+
+    expect(await runBackfill(db, MODEL, provider, { allowedOwners: [listed], projectIds: [mine] })).toMatchObject({
+      indexed: 1,
+      reasons: {},
+    });
+    expect(calls).toEqual([["Project: Listed"]]);
   });
 });
 

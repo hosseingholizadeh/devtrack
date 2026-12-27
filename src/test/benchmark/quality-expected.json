@@ -1,0 +1,322 @@
+{
+  "keyword": {
+    "overall": {
+      "queries": 53,
+      "labelled": 49,
+      "recallAt1": 0.568,
+      "recallAt3": 0.694,
+      "recallAt5": 0.704,
+      "precisionAt5": 0.155,
+      "mrrAt10": 0.644,
+      "relevantResultRate": 0.714,
+      "emptyResultRate": 0.208,
+      "irrelevantReturnedRate": 0
+    },
+    "byLanguagePair": {
+      "en-en": {
+        "queries": 26,
+        "labelled": 23,
+        "recallAt1": 0.804,
+        "recallAt3": 0.87,
+        "recallAt5": 0.891,
+        "precisionAt5": 0.191,
+        "mrrAt10": 0.849,
+        "relevantResultRate": 0.913,
+        "emptyResultRate": 0.192,
+        "irrelevantReturnedRate": 0
+      },
+      "fa-fa": {
+        "queries": 15,
+        "labelled": 14,
+        "recallAt1": 0.667,
+        "recallAt3": 0.929,
+        "recallAt5": 0.929,
+        "precisionAt5": 0.214,
+        "mrrAt10": 0.821,
+        "relevantResultRate": 0.929,
+        "emptyResultRate": 0.067,
+        "irrelevantReturnedRate": 0
+      },
+      "fa-en": {
+        "queries": 6,
+        "labelled": 6,
+        "recallAt1": 0,
+        "recallAt3": 0.167,
+        "recallAt5": 0.167,
+        "precisionAt5": 0.033,
+        "mrrAt10": 0.083,
+        "relevantResultRate": 0.167,
+        "emptyResultRate": 0.333,
+        "irrelevantReturnedRate": null
+      },
+      "en-fa": {
+        "queries": 6,
+        "labelled": 6,
+        "recallAt1": 0,
+        "recallAt3": 0,
+        "recallAt5": 0,
+        "precisionAt5": 0,
+        "mrrAt10": 0,
+        "relevantResultRate": 0,
+        "emptyResultRate": 0.5,
+        "irrelevantReturnedRate": null
+      }
+    }
+  },
+  "semantic": {
+    "overall": {
+      "queries": 53,
+      "labelled": 49,
+      "recallAt1": 0.466,
+      "recallAt3": 0.517,
+      "recallAt5": 0.565,
+      "precisionAt5": 0.122,
+      "mrrAt10": 0.534,
+      "relevantResultRate": 0.592,
+      "emptyResultRate": 0,
+      "irrelevantReturnedRate": 1
+    },
+    "byLanguagePair": {
+      "en-en": {
+        "queries": 26,
+        "labelled": 23,
+        "recallAt1": 0.63,
+        "recallAt3": 0.696,
+        "recallAt5": 0.754,
+        "precisionAt5": 0.165,
+        "mrrAt10": 0.703,
+        "relevantResultRate": 0.783,
+        "emptyResultRate": 0,
+        "irrelevantReturnedRate": 1
+      },
+      "fa-fa": {
+        "queries": 15,
+        "labelled": 14,
+        "recallAt1": 0.595,
+        "recallAt3": 0.667,
+        "recallAt5": 0.738,
+        "precisionAt5": 0.157,
+        "mrrAt10": 0.702,
+        "relevantResultRate": 0.786,
+        "emptyResultRate": 0,
+        "irrelevantReturnedRate": 1
+      },
+      "fa-en": {
+        "queries": 6,
+        "labelled": 6,
+        "recallAt1": 0,
+        "recallAt3": 0,
+        "recallAt5": 0,
+        "precisionAt5": 0,
+        "mrrAt10": 0.024,
+        "relevantResultRate": 0,
+        "emptyResultRate": 0,
+        "irrelevantReturnedRate": null
+      },
+      "en-fa": {
+        "queries": 6,
+        "labelled": 6,
+        "recallAt1": 0,
+        "recallAt3": 0,
+        "recallAt5": 0,
+        "precisionAt5": 0,
+        "mrrAt10": 0,
+        "relevantResultRate": 0,
+        "emptyResultRate": 0,
+        "irrelevantReturnedRate": null
+      }
+    }
+  },
+  "semanticWithFallback": {
+    "overall": {
+      "queries": 53,
+      "labelled": 49,
+      "recallAt1": 0.466,
+      "recallAt3": 0.517,
+      "recallAt5": 0.565,
+      "precisionAt5": 0.122,
+      "mrrAt10": 0.534,
+      "relevantResultRate": 0.592,
+      "emptyResultRate": 0,
+      "irrelevantReturnedRate": 1
+    },
+    "byLanguagePair": {
+      "en-en": {
+        "queries": 26,
+        "labelled": 23,
+        "recallAt1": 0.63,
+        "recallAt3": 0.696,
+        "recallAt5": 0.754,
+        "precisionAt5": 0.165,
+        "mrrAt10": 0.703,
+        "relevantResultRate": 0.783,
+        "emptyResultRate": 0,
+        "irrelevantReturnedRate": 1
+      },
+      "fa-fa": {
+        "queries": 15,
+        "labelled": 14,
+        "recallAt1": 0.595,
+        "recallAt3": 0.667,
+        "recallAt5": 0.738,
+        "precisionAt5": 0.157,
+        "mrrAt10": 0.702,
+        "relevantResultRate": 0.786,
+        "emptyResultRate": 0,
+        "irrelevantReturnedRate": 1
+      },
+      "fa-en": {
+        "queries": 6,
+        "labelled": 6,
+        "recallAt1": 0,
+        "recallAt3": 0,
+        "recallAt5": 0,
+        "precisionAt5": 0,
+        "mrrAt10": 0.024,
+        "relevantResultRate": 0,
+        "emptyResultRate": 0,
+        "irrelevantReturnedRate": null
+      },
+      "en-fa": {
+        "queries": 6,
+        "labelled": 6,
+        "recallAt1": 0,
+        "recallAt3": 0,
+        "recallAt5": 0,
+        "precisionAt5": 0,
+        "mrrAt10": 0,
+        "relevantResultRate": 0,
+        "emptyResultRate": 0,
+        "irrelevantReturnedRate": null
+      }
+    }
+  },
+  "providerDown": {
+    "overall": {
+      "queries": 53,
+      "labelled": 49,
+      "recallAt1": 0.568,
+      "recallAt3": 0.694,
+      "recallAt5": 0.704,
+      "precisionAt5": 0.155,
+      "mrrAt10": 0.644,
+      "relevantResultRate": 0.714,
+      "emptyResultRate": 0.208,
+      "irrelevantReturnedRate": 0
+    },
+    "byLanguagePair": {
+      "en-en": {
+        "queries": 26,
+        "labelled": 23,
+        "recallAt1": 0.804,
+        "recallAt3": 0.87,
+        "recallAt5": 0.891,
+        "precisionAt5": 0.191,
+        "mrrAt10": 0.849,
+        "relevantResultRate": 0.913,
+        "emptyResultRate": 0.192,
+        "irrelevantReturnedRate": 0
+      },
+      "fa-fa": {
+        "queries": 15,
+        "labelled": 14,
+        "recallAt1": 0.667,
+        "recallAt3": 0.929,
+        "recallAt5": 0.929,
+        "precisionAt5": 0.214,
+        "mrrAt10": 0.821,
+        "relevantResultRate": 0.929,
+        "emptyResultRate": 0.067,
+        "irrelevantReturnedRate": 0
+      },
+      "fa-en": {
+        "queries": 6,
+        "labelled": 6,
+        "recallAt1": 0,
+        "recallAt3": 0.167,
+        "recallAt5": 0.167,
+        "precisionAt5": 0.033,
+        "mrrAt10": 0.083,
+        "relevantResultRate": 0.167,
+        "emptyResultRate": 0.333,
+        "irrelevantReturnedRate": null
+      },
+      "en-fa": {
+        "queries": 6,
+        "labelled": 6,
+        "recallAt1": 0,
+        "recallAt3": 0,
+        "recallAt5": 0,
+        "precisionAt5": 0,
+        "mrrAt10": 0,
+        "relevantResultRate": 0,
+        "emptyResultRate": 0.5,
+        "irrelevantReturnedRate": null
+      }
+    }
+  },
+  "partialIndex": {
+    "overall": {
+      "queries": 53,
+      "labelled": 49,
+      "recallAt1": 0.282,
+      "recallAt3": 0.565,
+      "recallAt5": 0.612,
+      "precisionAt5": 0.135,
+      "mrrAt10": 0.457,
+      "relevantResultRate": 0.633,
+      "emptyResultRate": 0,
+      "irrelevantReturnedRate": 1
+    },
+    "byLanguagePair": {
+      "en-en": {
+        "queries": 26,
+        "labelled": 23,
+        "recallAt1": 0.413,
+        "recallAt3": 0.696,
+        "recallAt5": 0.797,
+        "precisionAt5": 0.174,
+        "mrrAt10": 0.598,
+        "relevantResultRate": 0.826,
+        "emptyResultRate": 0,
+        "irrelevantReturnedRate": 1
+      },
+      "fa-fa": {
+        "queries": 15,
+        "labelled": 14,
+        "recallAt1": 0.31,
+        "recallAt3": 0.833,
+        "recallAt5": 0.833,
+        "precisionAt5": 0.186,
+        "mrrAt10": 0.604,
+        "relevantResultRate": 0.857,
+        "emptyResultRate": 0,
+        "irrelevantReturnedRate": 1
+      },
+      "fa-en": {
+        "queries": 6,
+        "labelled": 6,
+        "recallAt1": 0,
+        "recallAt3": 0,
+        "recallAt5": 0,
+        "precisionAt5": 0,
+        "mrrAt10": 0.028,
+        "relevantResultRate": 0,
+        "emptyResultRate": 0,
+        "irrelevantReturnedRate": null
+      },
+      "en-fa": {
+        "queries": 6,
+        "labelled": 6,
+        "recallAt1": 0,
+        "recallAt3": 0,
+        "recallAt5": 0,
+        "precisionAt5": 0,
+        "mrrAt10": 0,
+        "relevantResultRate": 0,
+        "emptyResultRate": 0,
+        "irrelevantReturnedRate": null
+      }
+    }
+  }
+}

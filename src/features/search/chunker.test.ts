@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { CHUNKER_VERSION, chunkProject, sourceHash, TARGET_CHARS, type SearchableProject } from "./chunker";
@@ -95,4 +96,16 @@ describe("the source hash", { timeout: 60_000 }, () => {
     );
     expect(sourceHash({ name, description })).toBe(rows[0].hash);
   });
+});
+
+// Stored chunk counts and hashes say that an index is complete without chunking the text again, so a change of what
+// `chunkProject` returns goes unnoticed unless the version changes with it.
+test("returns what it returned when this version was named", () => {
+  const description = Array.from({ length: 40 }, (_, i) => `Paragraph ${i}. جمله‌ی شماره ${i} درباره‌ی انبار.`).join(
+    "\n\n",
+  );
+  const output = JSON.stringify(chunkProject({ name: " Pinned ", description }));
+
+  // If this fails, bump CHUNKER_VERSION and then update both values.
+  expect([CHUNKER_VERSION, createHash("sha256").update(output).digest("hex")]).toEqual(["1", "0a6b649b2c04da1f2c810874cd295313d4e07b181da136375628984d43623ab2"]);
 });

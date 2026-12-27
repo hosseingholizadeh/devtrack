@@ -29,6 +29,13 @@
       "when": 1798182995826,
       "tag": "0003_add_project_embeddings",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798362111294,
+      "tag": "0004_search_readiness",
+      "breakpoints": true
     }
   ]
 }

@@ -72,6 +72,7 @@ beforeEach(async () => {
   await db.delete(projects);
   transactions = 0;
   vi.stubEnv("SEMANTIC_SEARCH_ENABLED", "true");
+  vi.stubEnv("SEMANTIC_SEARCH_OWNER_IDS", "*");
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });

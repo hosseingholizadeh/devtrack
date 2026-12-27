@@ -49,6 +49,7 @@ describe.skipIf(!url)("find_projects on real PostgreSQL", { timeout: 30_000 }, (
   beforeEach(async () => {
     resetCooldown();
     vi.stubEnv("SEMANTIC_SEARCH_ENABLED", "true");
+    vi.stubEnv("SEMANTIC_SEARCH_OWNER_IDS", "*");
     vi.spyOn(console, "error").mockImplementation(() => {});
     await pool.query("delete from projects");
     const [ready] = await db.insert(projects).values({ ownerId: owner, name: "Ready" }).returning();

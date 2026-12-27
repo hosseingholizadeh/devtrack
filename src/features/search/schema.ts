@@ -40,6 +40,11 @@ export const projectEmbeddingState = pgTable(
     model: text("model").notNull(),
     /** Hash of the text behind the stored chunks. They are current only while the project still hashes to it. */
     indexedHash: text("indexed_hash"),
+    /**
+     * How many chunks that text made, so that a search can tell a complete index without chunking the text again. Null
+     * on rows written before the column existed: they are checked by chunking once, then recorded.
+     */
+    chunkCount: integer("chunk_count"),
     /** Hash of the text of the last attempt; `attempts` and the two columns after it are about that text. */
     attemptedHash: text("attempted_hash"),
     attempts: integer("attempts").notNull().default(0),
@@ -50,5 +55,6 @@ export const projectEmbeddingState = pgTable(
   (table) => [
     primaryKey({ columns: [table.projectId, table.model] }),
     check("project_embedding_state_attempts_not_negative", sql`${table.attempts} >= 0`),
+    check("project_embedding_state_chunk_count_positive", sql`${table.chunkCount} > 0`),
   ],
 );

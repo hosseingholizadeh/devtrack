@@ -1,11 +1,12 @@
 import { setTimeout as delay } from "node:timers/promises";
+import { logEvent, since } from "@/lib/events";
 import { EMBEDDING_DIMENSIONS } from "./schema";
 
 // Server only: never import this from a client component.
 // Text embeddings from Voyage AI: https://docs.voyageai.com/reference/embeddings-api
 //
-// Nothing here logs, and no error carries the API key, a submitted text, a vector, a response body or an underlying
-// error: the API's error detail can quote the input.
+// The only thing logged is a `voyage.request` event of counts, codes and durations. No log or error carries the API key,
+// a submitted text, a vector, a response body or an underlying error: the API's error detail can quote the input.
 
 export const VOYAGE_URL = "https://api.voyageai.com/v1/embeddings";
 export const VOYAGE_MODEL = "voyage-4-lite";
@@ -20,6 +21,11 @@ export const MAX_BATCH_CHARS = 60_000;
 export const CALL_TIMEOUT_MS = 10_000;
 export const MAX_RETRIES = 1;
 export const MAX_RETRY_WAIT_MS = 5_000;
+/** The share of a wait that is added to it at random, so that processes do not retry together. */
+export const JITTER = 0.25;
+
+/** `ms`, or up to `JITTER` more. Never less: a `Retry-After` is a lower bound. */
+export const withJitter = (ms: number, random: () => number = Math.random) => Math.round(ms * (1 + JITTER * random()));
 
 export type InputType = "document" | "query";
 
@@ -42,12 +48,15 @@ export class VoyageError extends Error {
   /** `logError` records it, with the name. */
   readonly code: VoyageErrorCode;
   readonly status?: number;
+  /** How long Voyage asked to be left alone, when it did. */
+  readonly retryAfterMs?: number;
 
-  constructor(message: string, code: VoyageErrorCode, status?: number) {
+  constructor(message: string, code: VoyageErrorCode, status?: number, retryAfterMs?: number) {
     super(message);
     this.name = "VoyageError";
     this.code = code;
     this.status = status;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -77,7 +86,12 @@ const RETRIABLE = new Set([429, 500, 502, 503, 504]);
 const STATUS_CODES: Record<number, VoyageErrorCode> = {
   400: "rejected",
   401: "unauthorized",
+  // Payment required: the account, not the text.
+  402: "unauthorized",
   403: "unauthorized",
+  // Too large or not processable: the same text would be refused again.
+  413: "rejected",
+  422: "rejected",
   429: "rate_limited",
 };
 
@@ -138,7 +152,7 @@ export function createVoyageEmbeddings({
   maxRetryWaitMs = MAX_RETRY_WAIT_MS,
   minIntervalMs = 0,
   fetch: send = fetch,
-  sleep = (ms, signal) => delay(ms, undefined, { signal }),
+  sleep = (ms, signal) => delay(withJitter(ms), undefined, { signal }),
   now = () => performance.now(),
 }: VoyageOptions = {}): EmbeddingProvider {
   const key = apiKey?.trim();
@@ -168,9 +182,38 @@ export function createVoyageEmbeddings({
     nextStart = now() + minIntervalMs;
   }
 
+  /** One batch, with its retries, reported as one event. */
   async function request(input: string[], inputType: InputType, signal?: AbortSignal): Promise<number[][]> {
+    const started = performance.now();
+    const progress = { attempts: 0 };
+    const report = (outcome: string, status?: number) =>
+      logEvent("voyage.request", {
+        inputType,
+        texts: input.length,
+        outcome,
+        status,
+        attempts: progress.attempts,
+        durationMs: since(started),
+      });
+    try {
+      const vectors = await attempts(input, inputType, progress, signal);
+      report("ok");
+      return vectors;
+    } catch (error) {
+      if (error instanceof VoyageError) report(error.code, error.status);
+      throw error;
+    }
+  }
+
+  async function attempts(
+    input: string[],
+    inputType: InputType,
+    progress: { attempts: number },
+    signal?: AbortSignal,
+  ): Promise<number[][]> {
     for (let attempt = 0; ; attempt++) {
       await turn(signal);
+      progress.attempts++;
 
       let status: number | undefined;
       let retryAfterMs = 0;
@@ -209,7 +252,8 @@ export function createVoyageEmbeddings({
 
       if (body !== undefined) return readResponse(body, input.length);
       if (status !== undefined && (!RETRIABLE.has(status) || attempt >= maxRetries || retryAfterMs > maxRetryWaitMs)) {
-        throw new VoyageError(`Voyage answered ${status}.`, STATUS_CODES[status] ?? "unavailable", status);
+        const code = STATUS_CODES[status] ?? "unavailable";
+        throw new VoyageError(`Voyage answered ${status}.`, code, status, retryAfterMs || undefined);
       }
       // Retry-After is not documented; it is honoured when sent. Otherwise 1, 2, 4... seconds.
       await wait(retryAfterMs > 0 ? retryAfterMs : Math.min(1000 * 2 ** attempt, maxRetryWaitMs), signal);

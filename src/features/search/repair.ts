@@ -1,7 +1,14 @@
 import type { Database } from "@/lib/db/client";
-import { sourceHash } from "./chunker";
+import { withStatementTimeout } from "@/lib/db/timeout";
 import { holdReason, indexProject } from "./indexer";
-import { isComplete, type IndexStatusRow } from "./repository";
+import {
+  isComplete,
+  listIndexStatus,
+  matchesRecordedCount,
+  readOwnedTexts,
+  recordChunkCount,
+  type IndexStatusRow,
+} from "./repository";
 import { VoyageError, type EmbeddingProvider, type VoyageErrorCode } from "./voyage";
 
 // Server only. Search-time repair: brings a few of an owner's projects up to date while someone is searching. What it
@@ -31,26 +38,67 @@ export type IndexStatus = {
   untried: boolean;
 };
 
-export function indexStatus(row: IndexStatusRow, now: Date): IndexStatus {
-  const hash = sourceHash(row);
-  const current = row.indexedHash === hash;
-  const attemptedCurrent = row.attemptedHash === hash;
-  const complete = current && isComplete(row, { count: row.chunkCount ?? 0, last: row.lastChunk ?? -1 });
+const statsOf = (row: IndexStatusRow) => ({ count: row.chunkCount ?? 0, last: row.lastChunk ?? -1 });
+
+/** `verified` says that chunking the text has shown the stored chunks to be all of them. */
+function indexStatus(row: IndexStatusRow, verified: boolean, now: Date): IndexStatus {
+  const complete = row.fresh && (verified || matchesRecordedCount(row.recordedChunks, statsOf(row)));
 
   let reason: UnindexedReason | undefined;
   if (!complete) {
-    if (attemptedCurrent && row.lastErrorCode) reason = "failed";
-    else if (current) reason = "incomplete";
-    else reason = row.indexedHash === null ? "missing" : "stale";
+    if (row.attemptedCurrent && row.lastErrorCode) reason = "failed";
+    else if (row.fresh) reason = "incomplete";
+    else reason = row.hasIndex ? "stale" : "missing";
   }
   return {
     projectId: row.projectId,
     projectName: row.name,
     reason,
-    searchable: current && (row.chunkCount ?? 0) > 0,
-    due: !!reason && !holdReason({ ...row, attemptedCurrent }, now),
-    untried: !attemptedCurrent,
+    searchable: row.fresh && (row.chunkCount ?? 0) > 0,
+    due: !!reason && !holdReason(row, now),
+    untried: !row.attemptedCurrent,
   };
+}
+
+/** Projects whose text is read at once when their recorded count cannot tell. */
+const VERIFY_BATCH = 500;
+
+/**
+ * The index status of an owner's projects (or of `projectIds` among them), most recently updated first.
+ *
+ * Text is read and chunked only where the recorded chunk count cannot tell: rows from before the count was stored, and
+ * rows whose chunks do not match it. What is found complete is recorded, so it is not chunked again.
+ */
+export async function readIndexStatuses(
+  db: Database,
+  ownerId: string,
+  model: string,
+  now: () => Date,
+  projectIds?: readonly string[],
+): Promise<IndexStatus[]> {
+  const rows = await withStatementTimeout(db, (tx) => listIndexStatus(tx, ownerId, model, projectIds));
+  const doubtful = new Map(
+    rows
+      .filter((row) => row.fresh && !matchesRecordedCount(row.recordedChunks, statsOf(row)))
+      .map((row) => [row.projectId, row]),
+  );
+  const verified = new Set<string>();
+  const ids = [...doubtful.keys()];
+  for (let at = 0; at < ids.length; at += VERIFY_BATCH) {
+    await withStatementTimeout(db, async (tx) => {
+      const texts = await readOwnedTexts(tx, ownerId, ids.slice(at, at + VERIFY_BATCH));
+      const complete = texts.filter((text) => isComplete(text, statsOf(doubtful.get(text.projectId)!)));
+      for (const { projectId } of complete) verified.add(projectId);
+      await recordChunkCount(
+        tx,
+        ownerId,
+        model,
+        complete.map(({ projectId, hash }) => ({ projectId, hash, count: doubtful.get(projectId)!.chunkCount! })),
+      );
+    });
+  }
+  const at = now();
+  return rows.map((row) => indexStatus(row, verified.has(row.projectId), at));
 }
 
 export type RepairOptions = {
@@ -66,8 +114,12 @@ export type RepairOptions = {
 export type RepairReport = {
   attempted: boolean;
   repaired: number;
+  /** The projects that were tried. */
+  projectIds: string[];
+  failed: number;
   /** The account or the setup is at fault. It ended the repair. */
   accountFailure?: VoyageErrorCode;
+  retryAfterMs?: number;
 };
 
 /**
@@ -86,7 +138,7 @@ export async function repairIndex(
     .filter((status) => status.due)
     .sort((a, b) => Number(b.untried) - Number(a.untried))
     .slice(0, limit);
-  const report: RepairReport = { attempted: false, repaired: 0 };
+  const report: RepairReport = { attempted: false, repaired: 0, projectIds: [], failed: 0 };
   if (queue.length === 0) return report;
 
   const deadline = clock() + REPAIR_BUDGET_MS;
@@ -97,14 +149,19 @@ export async function repairIndex(
     signal?.throwIfAborted();
     if (deadline - clock() < REPAIR_CALL_TIMEOUT_MS) break;
     report.attempted = true;
+    report.projectIds.push(projectId);
     try {
       const result = await indexProject(db, provider, { ownerId, projectId }, { signal: bounded, share: "join", now });
       if (result.status === "indexed") report.repaired++;
-      // The account or the setup is at fault: the next project would fail too.
-      else if (result.status === "failed" && result.account) {
-        // Only codes of Voyage are the account's: "unchunkable" is about one project.
-        report.accountFailure = result.code as VoyageErrorCode;
-        break;
+      else if (result.status === "failed") {
+        report.failed++;
+        // The account or the setup is at fault: the next project would fail too.
+        if (result.account) {
+          // Only codes of Voyage are the account's: "unchunkable" is about one project.
+          report.accountFailure = result.code as VoyageErrorCode;
+          report.retryAfterMs = result.retryAfterMs;
+          break;
+        }
       }
     } catch (error) {
       // The budget ran out, or a run that this one had joined was abandoned by its own caller.

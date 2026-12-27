@@ -1,0 +1,1933 @@
+{
+  "provider": "FAKE word-counting provider (not a model)",
+  "semanticQualityEvidence": false,
+  "latencyNote": "PGlite in memory: says nothing about production latency",
+  "corpus": {
+    "projects": 35,
+    "queries": 53,
+    "topK": 10
+  },
+  "modes": {
+    "keyword": {
+      "overall": {
+        "queries": 53,
+        "labelled": 49,
+        "recallAt1": 0.568,
+        "recallAt3": 0.694,
+        "recallAt5": 0.704,
+        "precisionAt5": 0.155,
+        "mrrAt10": 0.644,
+        "relevantResultRate": 0.714,
+        "emptyResultRate": 0.208,
+        "irrelevantReturnedRate": 0
+      },
+      "byLanguagePair": {
+        "en-en": {
+          "queries": 26,
+          "labelled": 23,
+          "recallAt1": 0.804,
+          "recallAt3": 0.87,
+          "recallAt5": 0.891,
+          "precisionAt5": 0.191,
+          "mrrAt10": 0.849,
+          "relevantResultRate": 0.913,
+          "emptyResultRate": 0.192,
+          "irrelevantReturnedRate": 0
+        },
+        "fa-fa": {
+          "queries": 15,
+          "labelled": 14,
+          "recallAt1": 0.667,
+          "recallAt3": 0.929,
+          "recallAt5": 0.929,
+          "precisionAt5": 0.214,
+          "mrrAt10": 0.821,
+          "relevantResultRate": 0.929,
+          "emptyResultRate": 0.067,
+          "irrelevantReturnedRate": 0
+        },
+        "fa-en": {
+          "queries": 6,
+          "labelled": 6,
+          "recallAt1": 0,
+          "recallAt3": 0.167,
+          "recallAt5": 0.167,
+          "precisionAt5": 0.033,
+          "mrrAt10": 0.083,
+          "relevantResultRate": 0.167,
+          "emptyResultRate": 0.333,
+          "irrelevantReturnedRate": null
+        },
+        "en-fa": {
+          "queries": 6,
+          "labelled": 6,
+          "recallAt1": 0,
+          "recallAt3": 0,
+          "recallAt5": 0,
+          "precisionAt5": 0,
+          "mrrAt10": 0,
+          "relevantResultRate": 0,
+          "emptyResultRate": 0.5,
+          "irrelevantReturnedRate": null
+        }
+      },
+      "byQueryType": {
+        "exact_name": {
+          "queries": 3,
+          "labelled": 3,
+          "recallAt1": 1,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 1,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "partial_name": {
+          "queries": 3,
+          "labelled": 3,
+          "recallAt1": 1,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 1,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "technical": {
+          "queries": 7,
+          "labelled": 7,
+          "recallAt1": 0.571,
+          "recallAt3": 0.714,
+          "recallAt5": 0.714,
+          "precisionAt5": 0.143,
+          "mrrAt10": 0.643,
+          "relevantResultRate": 0.714,
+          "emptyResultRate": 0.286,
+          "irrelevantReturnedRate": null
+        },
+        "business": {
+          "queries": 8,
+          "labelled": 8,
+          "recallAt1": 0.625,
+          "recallAt3": 0.625,
+          "recallAt5": 0.625,
+          "precisionAt5": 0.125,
+          "mrrAt10": 0.625,
+          "relevantResultRate": 0.625,
+          "emptyResultRate": 0.125,
+          "irrelevantReturnedRate": null
+        },
+        "conceptual": {
+          "queries": 11,
+          "labelled": 11,
+          "recallAt1": 0.091,
+          "recallAt3": 0.364,
+          "recallAt5": 0.409,
+          "precisionAt5": 0.091,
+          "mrrAt10": 0.23,
+          "relevantResultRate": 0.455,
+          "emptyResultRate": 0.182,
+          "irrelevantReturnedRate": null
+        },
+        "disambiguation": {
+          "queries": 5,
+          "labelled": 5,
+          "recallAt1": 1,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 1,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "synonym": {
+          "queries": 5,
+          "labelled": 5,
+          "recallAt1": 0.6,
+          "recallAt3": 0.6,
+          "recallAt5": 0.6,
+          "precisionAt5": 0.12,
+          "mrrAt10": 0.6,
+          "relevantResultRate": 0.6,
+          "emptyResultRate": 0.2,
+          "irrelevantReturnedRate": null
+        },
+        "spelling": {
+          "queries": 4,
+          "labelled": 4,
+          "recallAt1": 0.75,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 0.875,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "ambiguous": {
+          "queries": 3,
+          "labelled": 3,
+          "recallAt1": 0.278,
+          "recallAt3": 0.667,
+          "recallAt5": 0.667,
+          "precisionAt5": 0.333,
+          "mrrAt10": 0.667,
+          "relevantResultRate": 0.667,
+          "emptyResultRate": 0.333,
+          "irrelevantReturnedRate": null
+        },
+        "irrelevant": {
+          "queries": 4,
+          "labelled": 0,
+          "recallAt1": null,
+          "recallAt3": null,
+          "recallAt5": null,
+          "precisionAt5": null,
+          "mrrAt10": null,
+          "relevantResultRate": null,
+          "emptyResultRate": 1,
+          "irrelevantReturnedRate": 0
+        }
+      },
+      "latencyMs": {
+        "n": 53,
+        "p50": 2.095,
+        "p95": 3.287
+      }
+    },
+    "semantic": {
+      "overall": {
+        "queries": 53,
+        "labelled": 49,
+        "recallAt1": 0.466,
+        "recallAt3": 0.517,
+        "recallAt5": 0.565,
+        "precisionAt5": 0.122,
+        "mrrAt10": 0.534,
+        "relevantResultRate": 0.592,
+        "emptyResultRate": 0,
+        "irrelevantReturnedRate": 1
+      },
+      "byLanguagePair": {
+        "en-en": {
+          "queries": 26,
+          "labelled": 23,
+          "recallAt1": 0.63,
+          "recallAt3": 0.696,
+          "recallAt5": 0.754,
+          "precisionAt5": 0.165,
+          "mrrAt10": 0.703,
+          "relevantResultRate": 0.783,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": 1
+        },
+        "fa-fa": {
+          "queries": 15,
+          "labelled": 14,
+          "recallAt1": 0.595,
+          "recallAt3": 0.667,
+          "recallAt5": 0.738,
+          "precisionAt5": 0.157,
+          "mrrAt10": 0.702,
+          "relevantResultRate": 0.786,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": 1
+        },
+        "fa-en": {
+          "queries": 6,
+          "labelled": 6,
+          "recallAt1": 0,
+          "recallAt3": 0,
+          "recallAt5": 0,
+          "precisionAt5": 0,
+          "mrrAt10": 0.024,
+          "relevantResultRate": 0,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "en-fa": {
+          "queries": 6,
+          "labelled": 6,
+          "recallAt1": 0,
+          "recallAt3": 0,
+          "recallAt5": 0,
+          "precisionAt5": 0,
+          "mrrAt10": 0,
+          "relevantResultRate": 0,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        }
+      },
+      "byQueryType": {
+        "exact_name": {
+          "queries": 3,
+          "labelled": 3,
+          "recallAt1": 1,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 1,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "partial_name": {
+          "queries": 3,
+          "labelled": 3,
+          "recallAt1": 0.667,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 0.833,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "technical": {
+          "queries": 7,
+          "labelled": 7,
+          "recallAt1": 0.571,
+          "recallAt3": 0.571,
+          "recallAt5": 0.571,
+          "precisionAt5": 0.114,
+          "mrrAt10": 0.592,
+          "relevantResultRate": 0.571,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "business": {
+          "queries": 8,
+          "labelled": 8,
+          "recallAt1": 0.625,
+          "recallAt3": 0.625,
+          "recallAt5": 0.625,
+          "precisionAt5": 0.125,
+          "mrrAt10": 0.625,
+          "relevantResultRate": 0.625,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "conceptual": {
+          "queries": 11,
+          "labelled": 11,
+          "recallAt1": 0,
+          "recallAt3": 0,
+          "recallAt5": 0.182,
+          "precisionAt5": 0.036,
+          "mrrAt10": 0.046,
+          "relevantResultRate": 0.182,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "disambiguation": {
+          "queries": 5,
+          "labelled": 5,
+          "recallAt1": 0.8,
+          "recallAt3": 0.8,
+          "recallAt5": 0.8,
+          "precisionAt5": 0.16,
+          "mrrAt10": 0.833,
+          "relevantResultRate": 0.8,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "synonym": {
+          "queries": 5,
+          "labelled": 5,
+          "recallAt1": 0.2,
+          "recallAt3": 0.2,
+          "recallAt5": 0.2,
+          "precisionAt5": 0.04,
+          "mrrAt10": 0.225,
+          "relevantResultRate": 0.2,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "spelling": {
+          "queries": 4,
+          "labelled": 4,
+          "recallAt1": 0.75,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 0.875,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "ambiguous": {
+          "queries": 3,
+          "labelled": 3,
+          "recallAt1": 0.278,
+          "recallAt3": 0.444,
+          "recallAt5": 0.556,
+          "precisionAt5": 0.267,
+          "mrrAt10": 0.733,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "irrelevant": {
+          "queries": 4,
+          "labelled": 0,
+          "recallAt1": null,
+          "recallAt3": null,
+          "recallAt5": null,
+          "precisionAt5": null,
+          "mrrAt10": null,
+          "relevantResultRate": null,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": 1
+        }
+      },
+      "latencyMs": {
+        "n": 53,
+        "p50": 4.915,
+        "p95": 7.756
+      }
+    },
+    "semanticWithFallback": {
+      "overall": {
+        "queries": 53,
+        "labelled": 49,
+        "recallAt1": 0.466,
+        "recallAt3": 0.517,
+        "recallAt5": 0.565,
+        "precisionAt5": 0.122,
+        "mrrAt10": 0.534,
+        "relevantResultRate": 0.592,
+        "emptyResultRate": 0,
+        "irrelevantReturnedRate": 1
+      },
+      "byLanguagePair": {
+        "en-en": {
+          "queries": 26,
+          "labelled": 23,
+          "recallAt1": 0.63,
+          "recallAt3": 0.696,
+          "recallAt5": 0.754,
+          "precisionAt5": 0.165,
+          "mrrAt10": 0.703,
+          "relevantResultRate": 0.783,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": 1
+        },
+        "fa-fa": {
+          "queries": 15,
+          "labelled": 14,
+          "recallAt1": 0.595,
+          "recallAt3": 0.667,
+          "recallAt5": 0.738,
+          "precisionAt5": 0.157,
+          "mrrAt10": 0.702,
+          "relevantResultRate": 0.786,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": 1
+        },
+        "fa-en": {
+          "queries": 6,
+          "labelled": 6,
+          "recallAt1": 0,
+          "recallAt3": 0,
+          "recallAt5": 0,
+          "precisionAt5": 0,
+          "mrrAt10": 0.024,
+          "relevantResultRate": 0,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "en-fa": {
+          "queries": 6,
+          "labelled": 6,
+          "recallAt1": 0,
+          "recallAt3": 0,
+          "recallAt5": 0,
+          "precisionAt5": 0,
+          "mrrAt10": 0,
+          "relevantResultRate": 0,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        }
+      },
+      "byQueryType": {
+        "exact_name": {
+          "queries": 3,
+          "labelled": 3,
+          "recallAt1": 1,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 1,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "partial_name": {
+          "queries": 3,
+          "labelled": 3,
+          "recallAt1": 0.667,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 0.833,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "technical": {
+          "queries": 7,
+          "labelled": 7,
+          "recallAt1": 0.571,
+          "recallAt3": 0.571,
+          "recallAt5": 0.571,
+          "precisionAt5": 0.114,
+          "mrrAt10": 0.592,
+          "relevantResultRate": 0.571,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "business": {
+          "queries": 8,
+          "labelled": 8,
+          "recallAt1": 0.625,
+          "recallAt3": 0.625,
+          "recallAt5": 0.625,
+          "precisionAt5": 0.125,
+          "mrrAt10": 0.625,
+          "relevantResultRate": 0.625,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "conceptual": {
+          "queries": 11,
+          "labelled": 11,
+          "recallAt1": 0,
+          "recallAt3": 0,
+          "recallAt5": 0.182,
+          "precisionAt5": 0.036,
+          "mrrAt10": 0.046,
+          "relevantResultRate": 0.182,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "disambiguation": {
+          "queries": 5,
+          "labelled": 5,
+          "recallAt1": 0.8,
+          "recallAt3": 0.8,
+          "recallAt5": 0.8,
+          "precisionAt5": 0.16,
+          "mrrAt10": 0.833,
+          "relevantResultRate": 0.8,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "synonym": {
+          "queries": 5,
+          "labelled": 5,
+          "recallAt1": 0.2,
+          "recallAt3": 0.2,
+          "recallAt5": 0.2,
+          "precisionAt5": 0.04,
+          "mrrAt10": 0.225,
+          "relevantResultRate": 0.2,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "spelling": {
+          "queries": 4,
+          "labelled": 4,
+          "recallAt1": 0.75,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 0.875,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "ambiguous": {
+          "queries": 3,
+          "labelled": 3,
+          "recallAt1": 0.278,
+          "recallAt3": 0.444,
+          "recallAt5": 0.556,
+          "precisionAt5": 0.267,
+          "mrrAt10": 0.733,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "irrelevant": {
+          "queries": 4,
+          "labelled": 0,
+          "recallAt1": null,
+          "recallAt3": null,
+          "recallAt5": null,
+          "precisionAt5": null,
+          "mrrAt10": null,
+          "relevantResultRate": null,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": 1
+        }
+      },
+      "latencyMs": {
+        "n": 53,
+        "p50": 11.317,
+        "p95": 15.177
+      }
+    }
+  },
+  "availability": {
+    "providerDown": {
+      "overall": {
+        "queries": 53,
+        "labelled": 49,
+        "recallAt1": 0.568,
+        "recallAt3": 0.694,
+        "recallAt5": 0.704,
+        "precisionAt5": 0.155,
+        "mrrAt10": 0.644,
+        "relevantResultRate": 0.714,
+        "emptyResultRate": 0.208,
+        "irrelevantReturnedRate": 0
+      },
+      "byLanguagePair": {
+        "en-en": {
+          "queries": 26,
+          "labelled": 23,
+          "recallAt1": 0.804,
+          "recallAt3": 0.87,
+          "recallAt5": 0.891,
+          "precisionAt5": 0.191,
+          "mrrAt10": 0.849,
+          "relevantResultRate": 0.913,
+          "emptyResultRate": 0.192,
+          "irrelevantReturnedRate": 0
+        },
+        "fa-fa": {
+          "queries": 15,
+          "labelled": 14,
+          "recallAt1": 0.667,
+          "recallAt3": 0.929,
+          "recallAt5": 0.929,
+          "precisionAt5": 0.214,
+          "mrrAt10": 0.821,
+          "relevantResultRate": 0.929,
+          "emptyResultRate": 0.067,
+          "irrelevantReturnedRate": 0
+        },
+        "fa-en": {
+          "queries": 6,
+          "labelled": 6,
+          "recallAt1": 0,
+          "recallAt3": 0.167,
+          "recallAt5": 0.167,
+          "precisionAt5": 0.033,
+          "mrrAt10": 0.083,
+          "relevantResultRate": 0.167,
+          "emptyResultRate": 0.333,
+          "irrelevantReturnedRate": null
+        },
+        "en-fa": {
+          "queries": 6,
+          "labelled": 6,
+          "recallAt1": 0,
+          "recallAt3": 0,
+          "recallAt5": 0,
+          "precisionAt5": 0,
+          "mrrAt10": 0,
+          "relevantResultRate": 0,
+          "emptyResultRate": 0.5,
+          "irrelevantReturnedRate": null
+        }
+      },
+      "byQueryType": {
+        "exact_name": {
+          "queries": 3,
+          "labelled": 3,
+          "recallAt1": 1,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 1,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "partial_name": {
+          "queries": 3,
+          "labelled": 3,
+          "recallAt1": 1,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 1,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "technical": {
+          "queries": 7,
+          "labelled": 7,
+          "recallAt1": 0.571,
+          "recallAt3": 0.714,
+          "recallAt5": 0.714,
+          "precisionAt5": 0.143,
+          "mrrAt10": 0.643,
+          "relevantResultRate": 0.714,
+          "emptyResultRate": 0.286,
+          "irrelevantReturnedRate": null
+        },
+        "business": {
+          "queries": 8,
+          "labelled": 8,
+          "recallAt1": 0.625,
+          "recallAt3": 0.625,
+          "recallAt5": 0.625,
+          "precisionAt5": 0.125,
+          "mrrAt10": 0.625,
+          "relevantResultRate": 0.625,
+          "emptyResultRate": 0.125,
+          "irrelevantReturnedRate": null
+        },
+        "conceptual": {
+          "queries": 11,
+          "labelled": 11,
+          "recallAt1": 0.091,
+          "recallAt3": 0.364,
+          "recallAt5": 0.409,
+          "precisionAt5": 0.091,
+          "mrrAt10": 0.23,
+          "relevantResultRate": 0.455,
+          "emptyResultRate": 0.182,
+          "irrelevantReturnedRate": null
+        },
+        "disambiguation": {
+          "queries": 5,
+          "labelled": 5,
+          "recallAt1": 1,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 1,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "synonym": {
+          "queries": 5,
+          "labelled": 5,
+          "recallAt1": 0.6,
+          "recallAt3": 0.6,
+          "recallAt5": 0.6,
+          "precisionAt5": 0.12,
+          "mrrAt10": 0.6,
+          "relevantResultRate": 0.6,
+          "emptyResultRate": 0.2,
+          "irrelevantReturnedRate": null
+        },
+        "spelling": {
+          "queries": 4,
+          "labelled": 4,
+          "recallAt1": 0.75,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 0.875,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "ambiguous": {
+          "queries": 3,
+          "labelled": 3,
+          "recallAt1": 0.278,
+          "recallAt3": 0.667,
+          "recallAt5": 0.667,
+          "precisionAt5": 0.333,
+          "mrrAt10": 0.667,
+          "relevantResultRate": 0.667,
+          "emptyResultRate": 0.333,
+          "irrelevantReturnedRate": null
+        },
+        "irrelevant": {
+          "queries": 4,
+          "labelled": 0,
+          "recallAt1": null,
+          "recallAt3": null,
+          "recallAt5": null,
+          "precisionAt5": null,
+          "mrrAt10": null,
+          "relevantResultRate": null,
+          "emptyResultRate": 1,
+          "irrelevantReturnedRate": 0
+        }
+      },
+      "latencyMs": {
+        "n": 53,
+        "p50": 6.645,
+        "p95": 9.008
+      }
+    },
+    "partialIndex": {
+      "overall": {
+        "queries": 53,
+        "labelled": 49,
+        "recallAt1": 0.282,
+        "recallAt3": 0.565,
+        "recallAt5": 0.612,
+        "precisionAt5": 0.135,
+        "mrrAt10": 0.457,
+        "relevantResultRate": 0.633,
+        "emptyResultRate": 0,
+        "irrelevantReturnedRate": 1
+      },
+      "byLanguagePair": {
+        "en-en": {
+          "queries": 26,
+          "labelled": 23,
+          "recallAt1": 0.413,
+          "recallAt3": 0.696,
+          "recallAt5": 0.797,
+          "precisionAt5": 0.174,
+          "mrrAt10": 0.598,
+          "relevantResultRate": 0.826,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": 1
+        },
+        "fa-fa": {
+          "queries": 15,
+          "labelled": 14,
+          "recallAt1": 0.31,
+          "recallAt3": 0.833,
+          "recallAt5": 0.833,
+          "precisionAt5": 0.186,
+          "mrrAt10": 0.604,
+          "relevantResultRate": 0.857,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": 1
+        },
+        "fa-en": {
+          "queries": 6,
+          "labelled": 6,
+          "recallAt1": 0,
+          "recallAt3": 0,
+          "recallAt5": 0,
+          "precisionAt5": 0,
+          "mrrAt10": 0.028,
+          "relevantResultRate": 0,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "en-fa": {
+          "queries": 6,
+          "labelled": 6,
+          "recallAt1": 0,
+          "recallAt3": 0,
+          "recallAt5": 0,
+          "precisionAt5": 0,
+          "mrrAt10": 0,
+          "relevantResultRate": 0,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        }
+      },
+      "byQueryType": {
+        "exact_name": {
+          "queries": 3,
+          "labelled": 3,
+          "recallAt1": 1,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 1,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "partial_name": {
+          "queries": 3,
+          "labelled": 3,
+          "recallAt1": 0,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 0.5,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "technical": {
+          "queries": 7,
+          "labelled": 7,
+          "recallAt1": 0.571,
+          "recallAt3": 0.571,
+          "recallAt5": 0.571,
+          "precisionAt5": 0.114,
+          "mrrAt10": 0.595,
+          "relevantResultRate": 0.571,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "business": {
+          "queries": 8,
+          "labelled": 8,
+          "recallAt1": 0.375,
+          "recallAt3": 0.625,
+          "recallAt5": 0.625,
+          "precisionAt5": 0.125,
+          "mrrAt10": 0.5,
+          "relevantResultRate": 0.625,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "conceptual": {
+          "queries": 11,
+          "labelled": 11,
+          "recallAt1": 0,
+          "recallAt3": 0.182,
+          "recallAt5": 0.273,
+          "precisionAt5": 0.055,
+          "mrrAt10": 0.098,
+          "relevantResultRate": 0.273,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "disambiguation": {
+          "queries": 5,
+          "labelled": 5,
+          "recallAt1": 0.2,
+          "recallAt3": 0.8,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 0.55,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "synonym": {
+          "queries": 5,
+          "labelled": 5,
+          "recallAt1": 0.2,
+          "recallAt3": 0.2,
+          "recallAt5": 0.2,
+          "precisionAt5": 0.04,
+          "mrrAt10": 0.225,
+          "relevantResultRate": 0.2,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "spelling": {
+          "queries": 4,
+          "labelled": 4,
+          "recallAt1": 0.25,
+          "recallAt3": 1,
+          "recallAt5": 1,
+          "precisionAt5": 0.2,
+          "mrrAt10": 0.625,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "ambiguous": {
+          "queries": 3,
+          "labelled": 3,
+          "recallAt1": 0.278,
+          "recallAt3": 0.556,
+          "recallAt5": 0.667,
+          "precisionAt5": 0.333,
+          "mrrAt10": 0.75,
+          "relevantResultRate": 1,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": null
+        },
+        "irrelevant": {
+          "queries": 4,
+          "labelled": 0,
+          "recallAt1": null,
+          "recallAt3": null,
+          "recallAt5": null,
+          "precisionAt5": null,
+          "mrrAt10": null,
+          "relevantResultRate": null,
+          "emptyResultRate": 0,
+          "irrelevantReturnedRate": 1
+        }
+      },
+      "latencyMs": {
+        "n": 53,
+        "p50": 10.389,
+        "p95": 12.277
+      }
+    }
+  },
+  "perQuery": [
+    {
+      "id": "e01",
+      "pair": "en-en",
+      "type": "exact_name",
+      "relevant": [
+        "stockroom"
+      ],
+      "keyword": [
+        "stockroom"
+      ],
+      "semantic": [
+        "stockroom",
+        "observability",
+        "gym",
+        "elearning",
+        "invoices"
+      ]
+    },
+    {
+      "id": "e02",
+      "pair": "en-en",
+      "type": "exact_name",
+      "relevant": [
+        "deploy"
+      ],
+      "keyword": [
+        "deploy"
+      ],
+      "semantic": [
+        "deploy",
+        "riverbank",
+        "gym",
+        "elearning",
+        "invoices"
+      ]
+    },
+    {
+      "id": "e03",
+      "pair": "en-en",
+      "type": "partial_name",
+      "relevant": [
+        "erp"
+      ],
+      "keyword": [
+        "erp"
+      ],
+      "semantic": [
+        "erp",
+        "gym",
+        "elearning",
+        "invoices",
+        "greenhouse"
+      ]
+    },
+    {
+      "id": "e04",
+      "pair": "en-en",
+      "type": "partial_name",
+      "relevant": [
+        "bankrec"
+      ],
+      "keyword": [
+        "bankrec"
+      ],
+      "semantic": [
+        "bankrec",
+        "gym",
+        "elearning",
+        "invoices",
+        "greenhouse"
+      ]
+    },
+    {
+      "id": "e05",
+      "pair": "en-en",
+      "type": "technical",
+      "relevant": [
+        "auth"
+      ],
+      "keyword": [
+        "auth"
+      ],
+      "semantic": [
+        "auth",
+        "garage",
+        "gym",
+        "elearning",
+        "invoices"
+      ]
+    },
+    {
+      "id": "e06",
+      "pair": "en-en",
+      "type": "technical",
+      "relevant": [
+        "scheduler"
+      ],
+      "keyword": [
+        "scheduler"
+      ],
+      "semantic": [
+        "scheduler",
+        "elearning",
+        "erp",
+        "search",
+        "crm"
+      ]
+    },
+    {
+      "id": "e07",
+      "pair": "en-en",
+      "type": "technical",
+      "relevant": [
+        "deploy"
+      ],
+      "keyword": [
+        "deploy",
+        "recipes"
+      ],
+      "semantic": [
+        "deploy",
+        "recipes",
+        "payroll",
+        "clinic",
+        "newsletter"
+      ]
+    },
+    {
+      "id": "e08",
+      "pair": "en-en",
+      "type": "business",
+      "relevant": [
+        "invoices"
+      ],
+      "keyword": [
+        "invoices",
+        "helpdesk"
+      ],
+      "semantic": [
+        "invoices",
+        "helpdesk",
+        "restaurant",
+        "stockroom",
+        "gym"
+      ]
+    },
+    {
+      "id": "e09",
+      "pair": "en-en",
+      "type": "business",
+      "relevant": [
+        "crm"
+      ],
+      "keyword": [
+        "crm"
+      ],
+      "semantic": [
+        "crm",
+        "invoices",
+        "payroll",
+        "search",
+        "helpdesk"
+      ]
+    },
+    {
+      "id": "e10",
+      "pair": "en-en",
+      "type": "business",
+      "relevant": [
+        "erp"
+      ],
+      "keyword": [
+        "erp"
+      ],
+      "semantic": [
+        "erp",
+        "rent",
+        "gym",
+        "elearning",
+        "invoices"
+      ]
+    },
+    {
+      "id": "e11",
+      "pair": "en-en",
+      "type": "conceptual",
+      "relevant": [
+        "stockroom",
+        "erp"
+      ],
+      "keyword": [
+        "deploy",
+        "fleet",
+        "clinic",
+        "scheduler",
+        "stockroom"
+      ],
+      "semantic": [
+        "invoices",
+        "recipes",
+        "clinic",
+        "newsletter",
+        "gym"
+      ]
+    },
+    {
+      "id": "e12",
+      "pair": "en-en",
+      "type": "conceptual",
+      "relevant": [
+        "payroll"
+      ],
+      "keyword": [
+        "newsletter",
+        "terrarium",
+        "payroll",
+        "stockroom",
+        "elearning"
+      ],
+      "semantic": [
+        "terrarium",
+        "stockroom",
+        "bankrec",
+        "clinic",
+        "gym"
+      ]
+    },
+    {
+      "id": "e13",
+      "pair": "en-en",
+      "type": "conceptual",
+      "relevant": [
+        "observability"
+      ],
+      "keyword": [
+        "observability",
+        "terrarium",
+        "stockroom"
+      ],
+      "semantic": [
+        "terrarium",
+        "scheduler",
+        "stockroom",
+        "greenhouse",
+        "observability"
+      ]
+    },
+    {
+      "id": "e14",
+      "pair": "en-en",
+      "type": "disambiguation",
+      "relevant": [
+        "bankrec"
+      ],
+      "keyword": [
+        "bankrec",
+        "crm",
+        "helpdesk",
+        "search",
+        "riverbank"
+      ],
+      "semantic": [
+        "bankrec",
+        "riverbank",
+        "elearning",
+        "scheduler",
+        "auth"
+      ]
+    },
+    {
+      "id": "e15",
+      "pair": "en-en",
+      "type": "disambiguation",
+      "relevant": [
+        "terrarium"
+      ],
+      "keyword": [
+        "terrarium",
+        "scheduler"
+      ],
+      "semantic": [
+        "scheduler",
+        "recipes",
+        "water",
+        "charity",
+        "riverbank"
+      ]
+    },
+    {
+      "id": "e16",
+      "pair": "en-en",
+      "type": "disambiguation",
+      "relevant": [
+        "scheduler"
+      ],
+      "keyword": [
+        "scheduler",
+        "terrarium"
+      ],
+      "semantic": [
+        "scheduler",
+        "riverbank",
+        "observability",
+        "fleet",
+        "water"
+      ]
+    },
+    {
+      "id": "e17",
+      "pair": "en-en",
+      "type": "synonym",
+      "relevant": [
+        "clinic"
+      ],
+      "keyword": [],
+      "semantic": [
+        "gym",
+        "elearning",
+        "invoices",
+        "greenhouse",
+        "observability"
+      ]
+    },
+    {
+      "id": "e18",
+      "pair": "en-en",
+      "type": "synonym",
+      "relevant": [
+        "stockroom"
+      ],
+      "keyword": [
+        "stockroom"
+      ],
+      "semantic": [
+        "greenhouse",
+        "bankrec",
+        "charity",
+        "library",
+        "faucet"
+      ]
+    },
+    {
+      "id": "e19",
+      "pair": "en-en",
+      "type": "synonym",
+      "relevant": [
+        "helpdesk"
+      ],
+      "keyword": [
+        "helpdesk"
+      ],
+      "semantic": [
+        "helpdesk",
+        "payroll",
+        "dairy",
+        "parking",
+        "deploy"
+      ]
+    },
+    {
+      "id": "e20",
+      "pair": "en-en",
+      "type": "spelling",
+      "relevant": [
+        "auth"
+      ],
+      "keyword": [
+        "auth"
+      ],
+      "semantic": [
+        "payroll",
+        "auth",
+        "deploy",
+        "clinic",
+        "newsletter"
+      ]
+    },
+    {
+      "id": "e21",
+      "pair": "en-en",
+      "type": "spelling",
+      "relevant": [
+        "newsletter"
+      ],
+      "keyword": [
+        "newsletter"
+      ],
+      "semantic": [
+        "newsletter",
+        "faucet",
+        "gym",
+        "elearning",
+        "invoices"
+      ]
+    },
+    {
+      "id": "e22",
+      "pair": "en-en",
+      "type": "ambiguous",
+      "relevant": [
+        "observability",
+        "riverbank",
+        "terrarium"
+      ],
+      "keyword": [],
+      "semantic": [
+        "gym",
+        "elearning",
+        "invoices",
+        "greenhouse",
+        "observability"
+      ]
+    },
+    {
+      "id": "e23",
+      "pair": "en-en",
+      "type": "ambiguous",
+      "relevant": [
+        "payroll",
+        "helpdesk"
+      ],
+      "keyword": [
+        "helpdesk",
+        "payroll"
+      ],
+      "semantic": [
+        "payroll",
+        "helpdesk",
+        "gym",
+        "elearning",
+        "invoices"
+      ]
+    },
+    {
+      "id": "f01",
+      "pair": "fa-fa",
+      "type": "exact_name",
+      "relevant": [
+        "parking"
+      ],
+      "keyword": [
+        "parking"
+      ],
+      "semantic": [
+        "parking",
+        "gym",
+        "elearning",
+        "invoices",
+        "greenhouse"
+      ]
+    },
+    {
+      "id": "f02",
+      "pair": "fa-fa",
+      "type": "partial_name",
+      "relevant": [
+        "garage"
+      ],
+      "keyword": [
+        "garage"
+      ],
+      "semantic": [
+        "election",
+        "garage",
+        "school",
+        "gym",
+        "elearning"
+      ]
+    },
+    {
+      "id": "f03",
+      "pair": "fa-fa",
+      "type": "technical",
+      "relevant": [
+        "parking"
+      ],
+      "keyword": [
+        "parking"
+      ],
+      "semantic": [
+        "parking",
+        "faucet",
+        "library",
+        "school",
+        "travel"
+      ]
+    },
+    {
+      "id": "f04",
+      "pair": "fa-fa",
+      "type": "business",
+      "relevant": [
+        "water"
+      ],
+      "keyword": [
+        "water"
+      ],
+      "semantic": [
+        "water",
+        "bankrec",
+        "gym",
+        "elearning",
+        "invoices"
+      ]
+    },
+    {
+      "id": "f05",
+      "pair": "fa-fa",
+      "type": "business",
+      "relevant": [
+        "charity"
+      ],
+      "keyword": [
+        "charity",
+        "water"
+      ],
+      "semantic": [
+        "charity",
+        "scheduler",
+        "auth",
+        "water",
+        "riverbank"
+      ]
+    },
+    {
+      "id": "f06",
+      "pair": "fa-fa",
+      "type": "conceptual",
+      "relevant": [
+        "library"
+      ],
+      "keyword": [
+        "rent",
+        "library"
+      ],
+      "semantic": [
+        "auth",
+        "gym",
+        "elearning",
+        "invoices",
+        "greenhouse"
+      ]
+    },
+    {
+      "id": "f07",
+      "pair": "fa-fa",
+      "type": "conceptual",
+      "relevant": [
+        "restaurant"
+      ],
+      "keyword": [
+        "garage",
+        "restaurant"
+      ],
+      "semantic": [
+        "travel",
+        "faucet",
+        "charity",
+        "parking",
+        "restaurant"
+      ]
+    },
+    {
+      "id": "f08",
+      "pair": "fa-fa",
+      "type": "disambiguation",
+      "relevant": [
+        "dairy"
+      ],
+      "keyword": [
+        "dairy",
+        "faucet"
+      ],
+      "semantic": [
+        "dairy",
+        "parking",
+        "newsletter",
+        "gym",
+        "elearning"
+      ]
+    },
+    {
+      "id": "f09",
+      "pair": "fa-fa",
+      "type": "disambiguation",
+      "relevant": [
+        "faucet"
+      ],
+      "keyword": [
+        "faucet",
+        "dairy"
+      ],
+      "semantic": [
+        "faucet",
+        "dairy",
+        "parking",
+        "library",
+        "school"
+      ]
+    },
+    {
+      "id": "f10",
+      "pair": "fa-fa",
+      "type": "synonym",
+      "relevant": [
+        "garage"
+      ],
+      "keyword": [
+        "garage"
+      ],
+      "semantic": [
+        "payroll",
+        "water",
+        "crm",
+        "terrarium",
+        "gym"
+      ]
+    },
+    {
+      "id": "f11",
+      "pair": "fa-fa",
+      "type": "synonym",
+      "relevant": [
+        "rent"
+      ],
+      "keyword": [
+        "restaurant",
+        "library"
+      ],
+      "semantic": [
+        "dairy",
+        "parking",
+        "school",
+        "translate",
+        "gym"
+      ]
+    },
+    {
+      "id": "f12",
+      "pair": "fa-fa",
+      "type": "spelling",
+      "relevant": [
+        "library"
+      ],
+      "keyword": [
+        "rent",
+        "library"
+      ],
+      "semantic": [
+        "library",
+        "gym",
+        "rent",
+        "elearning",
+        "invoices"
+      ]
+    },
+    {
+      "id": "f13",
+      "pair": "fa-fa",
+      "type": "spelling",
+      "relevant": [
+        "school"
+      ],
+      "keyword": [
+        "school"
+      ],
+      "semantic": [
+        "school",
+        "dairy",
+        "garage",
+        "gym",
+        "elearning"
+      ]
+    },
+    {
+      "id": "f14",
+      "pair": "fa-fa",
+      "type": "ambiguous",
+      "relevant": [
+        "gym",
+        "library",
+        "election"
+      ],
+      "keyword": [
+        "election",
+        "gym",
+        "library"
+      ],
+      "semantic": [
+        "gym",
+        "elearning",
+        "invoices",
+        "greenhouse",
+        "observability"
+      ]
+    },
+    {
+      "id": "x01",
+      "pair": "fa-en",
+      "type": "business",
+      "relevant": [
+        "payroll"
+      ],
+      "keyword": [
+        "parking",
+        "restaurant"
+      ],
+      "semantic": [
+        "parking",
+        "faucet",
+        "restaurant",
+        "library",
+        "school"
+      ]
+    },
+    {
+      "id": "x02",
+      "pair": "fa-en",
+      "type": "conceptual",
+      "relevant": [
+        "stockroom"
+      ],
+      "keyword": [
+        "faucet",
+        "rent"
+      ],
+      "semantic": [
+        "faucet",
+        "fleet",
+        "rent",
+        "translate",
+        "gym"
+      ]
+    },
+    {
+      "id": "x03",
+      "pair": "fa-en",
+      "type": "conceptual",
+      "relevant": [
+        "clinic"
+      ],
+      "keyword": [],
+      "semantic": [
+        "search",
+        "helpdesk",
+        "riverbank",
+        "stockroom",
+        "gym"
+      ]
+    },
+    {
+      "id": "x04",
+      "pair": "fa-en",
+      "type": "technical",
+      "relevant": [
+        "deploy"
+      ],
+      "keyword": [],
+      "semantic": [
+        "library",
+        "school",
+        "faucet",
+        "parking",
+        "travel"
+      ]
+    },
+    {
+      "id": "x05",
+      "pair": "fa-en",
+      "type": "conceptual",
+      "relevant": [
+        "recipes"
+      ],
+      "keyword": [
+        "library"
+      ],
+      "semantic": [
+        "library",
+        "faucet",
+        "parking",
+        "election",
+        "school"
+      ]
+    },
+    {
+      "id": "x06",
+      "pair": "fa-en",
+      "type": "technical",
+      "relevant": [
+        "scheduler"
+      ],
+      "keyword": [
+        "terrarium",
+        "scheduler"
+      ],
+      "semantic": [
+        "school",
+        "translate",
+        "dairy",
+        "parking",
+        "election"
+      ]
+    },
+    {
+      "id": "y01",
+      "pair": "en-fa",
+      "type": "business",
+      "relevant": [
+        "library"
+      ],
+      "keyword": [],
+      "semantic": [
+        "faucet",
+        "invoices",
+        "newsletter",
+        "gym",
+        "elearning"
+      ]
+    },
+    {
+      "id": "y02",
+      "pair": "en-fa",
+      "type": "conceptual",
+      "relevant": [
+        "water"
+      ],
+      "keyword": [
+        "greenhouse",
+        "riverbank"
+      ],
+      "semantic": [
+        "terrarium",
+        "scheduler",
+        "payroll",
+        "deploy",
+        "riverbank"
+      ]
+    },
+    {
+      "id": "y03",
+      "pair": "en-fa",
+      "type": "conceptual",
+      "relevant": [
+        "garage"
+      ],
+      "keyword": [],
+      "semantic": [
+        "gym",
+        "elearning",
+        "invoices",
+        "greenhouse",
+        "observability"
+      ]
+    },
+    {
+      "id": "y04",
+      "pair": "en-fa",
+      "type": "business",
+      "relevant": [
+        "rent"
+      ],
+      "keyword": [
+        "payroll"
+      ],
+      "semantic": [
+        "election",
+        "elearning",
+        "greenhouse",
+        "payroll",
+        "faucet"
+      ]
+    },
+    {
+      "id": "y05",
+      "pair": "en-fa",
+      "type": "technical",
+      "relevant": [
+        "parking"
+      ],
+      "keyword": [],
+      "semantic": [
+        "gym",
+        "elearning",
+        "invoices",
+        "greenhouse",
+        "observability"
+      ]
+    },
+    {
+      "id": "y06",
+      "pair": "en-fa",
+      "type": "conceptual",
+      "relevant": [
+        "dairy"
+      ],
+      "keyword": [
+        "erp"
+      ],
+      "semantic": [
+        "observability",
+        "erp",
+        "fleet",
+        "parking",
+        "riverbank"
+      ]
+    },
+    {
+      "id": "n01",
+      "pair": "en-en",
+      "type": "irrelevant",
+      "relevant": [],
+      "keyword": [],
+      "semantic": [
+        "gym",
+        "elearning",
+        "invoices",
+        "greenhouse",
+        "observability"
+      ]
+    },
+    {
+      "id": "n02",
+      "pair": "en-en",
+      "type": "irrelevant",
+      "relevant": [],
+      "keyword": [],
+      "semantic": [
+        "newsletter",
+        "recipes",
+        "auth",
+        "garage",
+        "gym"
+      ]
+    },
+    {
+      "id": "n03",
+      "pair": "fa-fa",
+      "type": "irrelevant",
+      "relevant": [],
+      "keyword": [],
+      "semantic": [
+        "gym",
+        "elearning",
+        "invoices",
+        "greenhouse",
+        "observability"
+      ]
+    },
+    {
+      "id": "n04",
+      "pair": "en-en",
+      "type": "irrelevant",
+      "relevant": [],
+      "keyword": [],
+      "semantic": [
+        "auth",
+        "gym",
+        "elearning",
+        "invoices",
+        "greenhouse"
+      ]
+    }
+  ]
+}

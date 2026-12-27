@@ -61,7 +61,12 @@ The assistant searches projects by meaning with its `find_projects` tool, on the
 With `SEMANTIC_SEARCH_ENABLED=true` (and `VOYAGE_API_KEY`), a project is indexed after it is created or its name or
 description changes. It is off by default. Indexing runs after the response with Next.js `after()`, which is not a job
 queue: a restart, a time limit or a Voyage failure can leave a project unindexed. Changing its text again, a search
-(see below) or running the backfill indexes it.
+(see below) or running the backfill indexes it. It also needs
+`SEMANTIC_SEARCH_OWNER_IDS`: the owners it is on for, or `*` for everyone. Unset, it is on for nobody.
+
+Operating it: [operations](docs/semantic-search-operations.md) (events, investigating, backfill, performance),
+[rollout and rollback](docs/semantic-search-rollout.md), [what is sent to providers](docs/data-flow.md). Apply migration
+`0004_search_readiness` before deploying code that includes it.
 
 ### Retrieval
 
@@ -77,9 +82,10 @@ A search also re-indexes up to 2 of the owner's projects whose index is missing,
 reports those that are left. Voyage requests are not retried: 3 s for the query, then 4 s per project within 9 s.
 Database time comes on top.
 
-After Voyage answers that the account is rate limited (429) or not authorized (401, 403), searches send it nothing for
-1 or 5 minutes and use keywords. Each server process keeps its own cooldown. Timeouts and abandoned requests do not
-start it, and it does not apply to indexing after a save or to the backfill.
+After Voyage answers that the account is rate limited (429) or not authorized (401, 402, 403), searches and indexing
+after a save send it nothing for 1 or 5 minutes (longer if Voyage asks, at most 15), and searches use keywords. Each
+server process keeps its own cooldown. Timeouts and abandoned requests do not start it, and it does not apply to the
+backfill.
 
 ### In the assistant
 
@@ -94,23 +100,17 @@ Limitations:
 - Keywords do not cross languages or find synonyms, and match parts of words. No result does not mean no project.
 - Stored text that joins words with a half-space is split there; a query that writes them as one word misses it.
 - Projects being indexed at the same moment by two server processes are embedded twice. Only one copy is stored.
-- The backfill compares text hashes only, so it does not restore chunks lost from the table. A search does.
-- With the flag on, every search reads all of the owner's names and descriptions to check their index, and chunks
-  them again in the server process. This suits up to about 100 projects per owner. With synthetic 2,000-character descriptions on a
-  development machine, the check took 0.35 s for 100 projects and 3.5 s for 1,000, and at 5,000 the keyword search ran
-  into the 5 s statement timeout. Short descriptions cost far less. Change this before owners can grow that large.
+- Projects that are not indexed yet are found by keywords only, mixed into the semantic results.
+- With the flag on, every search hashes all of the owner's descriptions and compares all of their vectors. Measured on
+  synthetic data: comfortable to about 1,000 projects per owner, usable at 5,000, not supported at 10,000 (see
+  [operations](docs/semantic-search-operations.md#performance)).
 
-Existing projects can be indexed by hand.
+Existing projects can be indexed by hand, with [several safety checks](docs/semantic-search-operations.md#backfill).
 `DATABASE_URL`, and `VOYAGE_API_KEY` for a real run, must be set in the shell: no environment file is loaded.
 
 ```bash
-node scripts/backfill-search-index.mjs                       # dry run: no API call, no write
-node scripts/backfill-search-index.mjs --execute --limit=5   # sends names and descriptions to Voyage AI
-node scripts/backfill-search-index.mjs --execute --project=<id> --retry-failed
+node scripts/backfill-search-index.mjs   # dry run: no API call, no write; reports the volume
 ```
-
-`--rpm=3` slows it down for an account with a low rate limit. A database on another host also needs
-`--allow-remote`. Run it again to continue: indexed projects are left alone until their text changes.
 
 ## Tests and checks
 
@@ -123,7 +123,7 @@ npm run build
 
 - Repository and action tests run against in-memory PGlite using the real migrations, so they need no
   database.
-- Set `TEST_DATABASE_URL` (see `.env.example`) to also run the migration test against a real PostgreSQL.
+- Set `TEST_DATABASE_URL` (see `.env.example`) to also run the `*.pg.test.ts` files against a real PostgreSQL.
   That database is wiped, so its name must end in `_test`. With the Docker database, create one once with
   `docker compose exec db createdb -U postgres devtrack_test`.
 - Component tests use Testing Library. The Claude Code hooks have their own tests and run with

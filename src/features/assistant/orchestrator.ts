@@ -6,6 +6,7 @@ import { isUuid } from "@/features/projects/validation";
 import type { RetrievalDependencies } from "@/features/search/retrieval";
 import type { Database } from "@/lib/db/client";
 import { DatabaseError, withStatementTimeout } from "@/lib/db/timeout";
+import { logEvent, since } from "@/lib/events";
 import { AssistantNotConfiguredError, getAnthropicClient } from "./client";
 import { FIXED_MESSAGES, type FailureReason, type MessageCode } from "./messages";
 import { systemPrompt } from "./prompt";
@@ -135,10 +136,54 @@ async function runTool(context: ToolContext, deadline: AbortSignal, name: string
   return { ok: true as const, data: await withStatementTimeout(context.db, call.run) };
 }
 
+/** `runTool`, reported: which tool, whether it gave a result, and how long it took. */
+async function timedTool(context: ToolContext, deadline: AbortSignal, name: string, input: unknown) {
+  const started = performance.now();
+  // The model chose the name: only a real one is recorded.
+  const tool = toolDefinitions.some((definition) => definition.name === name) ? name : "unknown";
+  let outcome = "error";
+  try {
+    const result = await runTool(context, deadline, name, input);
+    outcome = !result ? "timeout" : result.ok ? "ok" : "refused";
+    return result;
+  } finally {
+    logEvent("assistant.tool", { tool, outcome, durationMs: since(started) });
+  }
+}
+
+/** What one turn cost, for the `assistant.turn` event. No question, answer or project data. */
+type TurnStats = {
+  modelCalls: number;
+  modelMs: number;
+  toolCalls: number;
+  /** As the API reports them; 0 when it does not. */
+  inputTokens: number;
+  outputTokens: number;
+};
+
 /** Throws on an invalid question (see `questionSchema`), and `DatabaseError` when the database fails. */
 export async function askAssistant(
   context: AssistantContext,
   request: { message: string; conversationId?: string },
+): Promise<AssistantReply> {
+  const started = performance.now();
+  const stats: TurnStats = { modelCalls: 0, modelMs: 0, toolCalls: 0, inputTokens: 0, outputTokens: 0 };
+  let status = "error";
+  let reason: string | undefined;
+  try {
+    const reply = await runTurn(context, request, stats);
+    status = reply.status;
+    if (reply.status === "failed") reason = reply.reason;
+    return reply;
+  } finally {
+    logEvent("assistant.turn", { status, reason, ...stats, durationMs: since(started) });
+  }
+}
+
+async function runTurn(
+  context: AssistantContext,
+  request: { message: string; conversationId?: string },
+  stats: TurnStats,
 ): Promise<AssistantReply> {
   const { db, ownerId, now = new Date() } = context;
   const question = questionSchema.parse(request.message);
@@ -169,7 +214,6 @@ export async function askAssistant(
   const system = systemPrompt(todayIn(timeZone, now), timeZone);
   const deadline = AbortSignal.timeout(context.turnTimeoutMs ?? TURN_TIMEOUT_MS);
   const retrieved = new Set<string>();
-  let toolCalls = 0;
   const toolContext: ToolContext = {
     db,
     ownerId,
@@ -184,6 +228,8 @@ export async function askAssistant(
 
   for (let call = 1; call <= MAX_MODEL_CALLS; call++) {
     let response: Anthropic.Message;
+    const asked = performance.now();
+    stats.modelCalls++;
     try {
       response = await client.messages.create(
         {
@@ -200,7 +246,11 @@ export async function askAssistant(
       );
     } catch (error) {
       return providerFailure(error, deadline);
+    } finally {
+      stats.modelMs += since(asked);
     }
+    stats.inputTokens += response.usage?.input_tokens ?? 0;
+    stats.outputTokens += response.usage?.output_tokens ?? 0;
 
     if (response.stop_reason === "end_turn") {
       const answer = parseAnswer(response.content);
@@ -230,9 +280,9 @@ export async function askAssistant(
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const { id, name, input } of requested) {
       const result =
-        ++toolCalls > MAX_TOOL_CALLS
+        ++stats.toolCalls > MAX_TOOL_CALLS
           ? { ok: false as const, error: "Too many tool calls. Answer with what you have." }
-          : await runTool(toolContext, deadline, name, input);
+          : await timedTool(toolContext, deadline, name, input);
       if (!result) return failed("timeout");
       if (result.ok) {
         const read = retrievedShape.parse(result.data);

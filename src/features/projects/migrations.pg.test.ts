@@ -73,6 +73,8 @@ describe.skipIf(!url)("migrations on real PostgreSQL", () => {
       { column_name: "id", data_type: "uuid", is_nullable: "NO" },
       { column_name: "name", data_type: "text", is_nullable: "NO" },
       { column_name: "owner_id", data_type: "uuid", is_nullable: "YES" },
+      // Generated from the name and description, for the keyword search (migration 0004).
+      { column_name: "search_text", data_type: "text", is_nullable: "YES" },
       { column_name: "start_date", data_type: "date", is_nullable: "YES" },
       { column_name: "status", data_type: "USER-DEFINED", is_nullable: "NO" },
       { column_name: "updated_at", data_type: "timestamp with time zone", is_nullable: "NO" },

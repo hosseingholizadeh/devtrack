@@ -1,6 +1,7 @@
 import { DrizzleQueryError, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { DatabaseError as PostgresError, Pool, type PoolClient } from "pg";
+import { logEvent, since } from "../events";
 import type { Database } from "./client";
 import * as schema from "./schema";
 
@@ -9,6 +10,8 @@ export const STATEMENT_TIMEOUT = "5s";
 export const TRANSACTION_DEADLINE_MS = 15_000;
 /** How long a `ROLLBACK` may take before its connection is given up on. */
 export const ROLLBACK_TIMEOUT_MS = 2_000;
+/** A transaction that takes this long or longer is reported as `db.slow`. */
+export const SLOW_TRANSACTION_MS = 1_000;
 
 /** A database failure without the query or its parameters, which can hold user content. */
 // No parameter properties: scripts run this file with Node, which only strips types.
@@ -74,7 +77,26 @@ export async function withStatementTimeout<T>(
   options: TransactionOptions = {},
 ): Promise<T> {
   const pool = (db as { $client?: unknown }).$client;
-  return pool instanceof Pool ? inPoolTransaction(pool, run, options) : inEmbeddedTransaction(db, run);
+  const started = performance.now();
+  try {
+    const value = await (pool instanceof Pool
+      ? inPoolTransaction(pool, run, options)
+      : inEmbeddedTransaction(db, run));
+    if (since(started) >= SLOW_TRANSACTION_MS) logEvent("db.slow", { durationMs: since(started) });
+    return value;
+  } catch (error) {
+    if (error instanceof DatabaseError) {
+      logEvent("db.failure", {
+        code: error.code,
+        timedOut: error.timedOut,
+        commitUnknown: error instanceof CommitOutcomeUnknownError,
+        durationMs: since(started),
+        // A queue with no idle connection is an exhausted pool.
+        ...(pool instanceof Pool && { poolTotal: pool.totalCount, poolIdle: pool.idleCount, poolWaiting: pool.waitingCount }),
+      });
+    }
+    throw error;
+  }
 }
 
 /** PGlite, in tests: one connection in this process, so there is nothing to cancel or discard. */

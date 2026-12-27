@@ -60,6 +60,7 @@ describe("retrieving projects", { timeout: 60_000 }, () => {
     owner = await createTestUser(db, `owner${++users}@example.com`);
     stranger = await createTestUser(db, `stranger${users}@example.com`);
     vi.stubEnv("SEMANTIC_SEARCH_ENABLED", "true");
+    vi.stubEnv("SEMANTIC_SEARCH_OWNER_IDS", "*");
     vi.spyOn(console, "error").mockImplementation(() => {});
     resetCooldown();
   });
