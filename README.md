@@ -55,8 +55,8 @@ commit it.
 
 ## Semantic search index
 
-A retrieval layer exists (`retrieveProjects` in `src/features/search/retrieval.ts`), but nothing in the application
-calls it yet.
+The assistant searches projects by meaning with its `find_projects` tool, on the retrieval layer in
+`src/features/search/retrieval.ts`.
 
 With `SEMANTIC_SEARCH_ENABLED=true` (and `VOYAGE_API_KEY`), a project is indexed after it is created or its name or
 description changes. It is off by default. Indexing runs after the response with Next.js `after()`, which is not a job
@@ -69,7 +69,7 @@ For one owner and a question it returns projects, best first, each with its most
 (cosine distance, no threshold, so the last results may be unrelated) and falls back to keywords over names and
 descriptions, saying why:
 
-- `disabled`: the flag is off. Nothing is sent to Voyage and nothing is re-indexed.
+- `disabled`: the flag is off. Nothing is sent to Voyage, and the index is neither read nor repaired.
 - `index_empty`: none of the owner's projects has chunks of its current text. The query is not embedded.
 - `provider_unavailable`: Voyage could not embed the query.
 
@@ -77,14 +77,26 @@ A search also re-indexes up to 2 of the owner's projects whose index is missing,
 reports those that are left. Voyage requests are not retried: 3 s for the query, then 4 s per project within 9 s.
 Database time comes on top.
 
+After Voyage answers that the account is rate limited (429) or not authorized (401, 403), searches send it nothing for
+1 or 5 minutes and use keywords. Each server process keeps its own cooldown. Timeouts and abandoned requests do not
+start it, and it does not apply to indexing after a save or to the backfill.
+
+### In the assistant
+
+`find_projects` is offered whether or not the flag is on; while it is off, it searches by keywords only and sends Voyage
+nothing. Everything that involves Voyage happens before the tool's database transaction. One question allows at most 3
+searches, and only the first may repair the index (up to 2 projects). Repair changes the search index, never a project.
+The model is told to judge excerpts itself and not to claim that nothing matches after an incomplete search. That is an
+instruction to the model, which the server cannot check.
+
 Limitations:
 
 - Keywords do not cross languages or find synonyms, and match parts of words. No result does not mean no project.
 - Stored text that joins words with a half-space is split there; a query that writes them as one word misses it.
 - Projects being indexed at the same moment by two server processes are embedded twice. Only one copy is stored.
 - The backfill compares text hashes only, so it does not restore chunks lost from the table. A search does.
-- Every search reads all of the owner's names and descriptions to check their index, and chunks them again in the
-  server process. This suits up to about 100 projects per owner. With synthetic 2,000-character descriptions on a
+- With the flag on, every search reads all of the owner's names and descriptions to check their index, and chunks
+  them again in the server process. This suits up to about 100 projects per owner. With synthetic 2,000-character descriptions on a
   development machine, the check took 0.35 s for 100 projects and 3.5 s for 1,000, and at 5,000 the keyword search ran
   into the 5 s statement timeout. Short descriptions cost far less. Change this before owners can grow that large.
 

@@ -3,13 +3,14 @@ import { z } from "zod";
 import { resolveTimeZone, todayIn } from "@/features/projects/dates";
 import { resolveProjectNames } from "@/features/projects/repository";
 import { isUuid } from "@/features/projects/validation";
+import type { RetrievalDependencies } from "@/features/search/retrieval";
 import type { Database } from "@/lib/db/client";
-import { withStatementTimeout } from "@/lib/db/timeout";
+import { DatabaseError, withStatementTimeout } from "@/lib/db/timeout";
 import { AssistantNotConfiguredError, getAnthropicClient } from "./client";
 import { FIXED_MESSAGES, type FailureReason, type MessageCode } from "./messages";
 import { systemPrompt } from "./prompt";
 import { getConversation, listRecentMessages } from "./repository";
-import { executeTool, toolDefinitions } from "./tools";
+import { newTurn, prepareTool, toolDefinitions, type ToolContext } from "./tools";
 
 // One user turn: history and question go to the model, which may read projects through the tools in `tools.ts`.
 // Nothing is stored here; the caller decides what to save.
@@ -21,8 +22,9 @@ export const MAX_MODEL_CALLS = 4;
 export const MAX_TOOL_CALLS = 10;
 /**
  * Budget for the model calls of one turn, not for the turn as a whole. It aborts the request in flight and the
- * SDK's wait before a retry, and no further tool runs once it has passed. It starts after the history is loaded
- * and does not interrupt a database query; those have their own limits (`withStatementTimeout`).
+ * SDK's wait before a retry, ends the requests a tool makes while preparing, and no further tool runs once it has
+ * passed. It starts after the history is loaded and does not interrupt a database query; those have their own limits
+ * (`withStatementTimeout`).
  */
 export const TURN_TIMEOUT_MS = 45_000;
 export const QUESTION_MAX = 2000;
@@ -45,6 +47,7 @@ export type AssistantContext = {
   now?: Date;
   client?: Anthropic;
   turnTimeoutMs?: number;
+  retrieval?: RetrievalDependencies;
 };
 
 export type Source = { id: string; name: string };
@@ -113,6 +116,25 @@ function providerFailure(error: unknown, deadline: AbortSignal): AssistantReply 
   throw error;
 }
 
+/**
+ * One tool call: prepared outside any transaction, then run in one. Undefined when the turn's deadline passed first.
+ * A `DatabaseError` is thrown either way.
+ */
+async function runTool(context: ToolContext, deadline: AbortSignal, name: string, input: unknown) {
+  if (deadline.aborted) return undefined;
+  let call;
+  try {
+    call = await prepareTool(context, name, input);
+  } catch (error) {
+    // What the deadline abandoned while preparing fails in its own way.
+    if (deadline.aborted && !(error instanceof DatabaseError)) return undefined;
+    throw error;
+  }
+  if (!call.ok) return call;
+  if (deadline.aborted) return undefined;
+  return { ok: true as const, data: await withStatementTimeout(context.db, call.run) };
+}
+
 /** Throws on an invalid question (see `questionSchema`), and `DatabaseError` when the database fails. */
 export async function askAssistant(
   context: AssistantContext,
@@ -148,6 +170,15 @@ export async function askAssistant(
   const deadline = AbortSignal.timeout(context.turnTimeoutMs ?? TURN_TIMEOUT_MS);
   const retrieved = new Set<string>();
   let toolCalls = 0;
+  const toolContext: ToolContext = {
+    db,
+    ownerId,
+    timeZone,
+    now,
+    turn: newTurn(),
+    signal: deadline,
+    retrieval: context.retrieval,
+  };
   // Whether any tool looked something up in this turn. Without it, nothing the model wrote is shown.
   let hasReadData = false;
 
@@ -198,11 +229,11 @@ export async function askAssistant(
 
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const { id, name, input } of requested) {
-      if (deadline.aborted) return failed("timeout");
       const result =
         ++toolCalls > MAX_TOOL_CALLS
           ? { ok: false as const, error: "Too many tool calls. Answer with what you have." }
-          : await withStatementTimeout(db, (tx) => executeTool({ db: tx, ownerId, timeZone, now }, name, input));
+          : await runTool(toolContext, deadline, name, input);
+      if (!result) return failed("timeout");
       if (result.ok) {
         const read = retrievedShape.parse(result.data);
         // "Not found" is an answer from the database too, except for a malformed id, which is never looked up.
