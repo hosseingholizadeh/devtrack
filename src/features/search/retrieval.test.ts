@@ -9,6 +9,7 @@ import type { Database } from "@/lib/db/client";
 import { axis, fakeProvider, gate, near } from "@/test/search";
 import { createTestDb, createTestUser } from "@/test/test-db";
 import { chunkProject } from "./chunker";
+import { resetCooldown } from "./cooldown";
 import { indexProject } from "./indexer";
 import { REPAIR_CALL_TIMEOUT_MS } from "./repair";
 import { listChunks, searchByKeyword, type ProjectRef } from "./repository";
@@ -60,6 +61,7 @@ describe("retrieving projects", { timeout: 60_000 }, () => {
     stranger = await createTestUser(db, `stranger${users}@example.com`);
     vi.stubEnv("SEMANTIC_SEARCH_ENABLED", "true");
     vi.spyOn(console, "error").mockImplementation(() => {});
+    resetCooldown();
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -216,7 +218,7 @@ describe("retrieving projects", { timeout: 60_000 }, () => {
       expect(names(keyword)).toEqual(["Mine"]);
       expect(provider.calls).toEqual([[QUERY]]);
       expect(semantic.indexing).toMatchObject({ incomplete: false, unindexed: [] });
-      expect(keyword.indexing).toMatchObject({ incomplete: false, unindexed: [] });
+      expect(keyword.indexing).toMatchObject({ unindexedCount: null, unindexed: [] });
     });
 
     test("finds nothing for an owner without projects, whatever others have", async () => {
@@ -243,7 +245,14 @@ describe("retrieving projects", { timeout: 60_000 }, () => {
       expect(provider.createProvider).not.toHaveBeenCalled();
       expect(result).toMatchObject({ method: "keyword", fallback: { used: true, reason: "disabled" } });
       expect(names(result)).toEqual(["Atlas", "Draft warehouse"]);
-      expect(result.indexing).toMatchObject({ incomplete: true, repairAttempted: false, unindexedCount: 1 });
+      // The index was not looked at, so nothing is counted or claimed to be complete.
+      expect(result.indexing).toEqual({
+        incomplete: true,
+        repairAttempted: false,
+        repaired: 0,
+        unindexedCount: null,
+        unindexed: [],
+      });
     });
   });
 
@@ -687,6 +696,92 @@ describe("retrieving projects", { timeout: 60_000 }, () => {
 
       expect((await search()).results).toHaveLength(DEFAULT_TOP_K);
       expect((await search({ topK: 2 })).results).toHaveLength(2);
+    });
+  });
+
+  describe("cooldown after an account error", () => {
+    const start = new Date("2026-03-11T12:00:00Z").getTime();
+    const at = (ms: number) => () => new Date(start + ms);
+    /** The real provider, so that the codes are the ones it derives from what Voyage does. */
+    const real = (send: typeof fetch, timeoutMs?: number): RetrievalDependencies["createProvider"] =>
+      (options) => createVoyageEmbeddings({ ...options, ...(timeoutMs && { timeoutMs }), apiKey: "test-key", fetch: send });
+    const answering = (status: number) => vi.fn(async () => new Response("{}", { status }));
+    /** A request that ends only when its signal does. */
+    const hanging = () =>
+      vi.fn(
+        (_: unknown, init?: RequestInit) =>
+          new Promise<Response>((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason))),
+      );
+
+    test.each([
+      [429, "rate_limited", 60_000],
+      [401, "unauthorized", 300_000],
+      [403, "unauthorized", 300_000],
+    ])("sends nothing to Voyage after a %i until the cooldown is over", async (status, code, duration) => {
+      await indexed("Atlas", "Warehouse maps.");
+      await project("Waiting warehouse");
+      await search({}, { createProvider: real(answering(status)), now: at(0) });
+      const provider = voyage();
+
+      const during = await search({}, { ...provider, now: at(duration - 1) });
+
+      expect(provider.createProvider).not.toHaveBeenCalled();
+      expect(during).toMatchObject({ method: "keyword", fallback: { reason: "provider_unavailable", code } });
+      expect(names(during)).toEqual(["Atlas", "Waiting warehouse"]);
+      expect(await search({}, { ...provider, now: at(duration) })).toMatchObject({ method: "semantic" });
+    });
+
+    test("starts when a repair meets an account error", async () => {
+      await indexed("Atlas");
+      await project("Waiting");
+      const limited = voyage((texts) => {
+        if (texts[0] !== QUERY) throw new VoyageError("account", "rate_limited");
+      });
+      expect(await search({}, { ...limited, now: at(0) })).toMatchObject({ method: "semantic" });
+      const provider = voyage();
+
+      const result = await search({}, { ...provider, now: at(1_000) });
+
+      expect(provider.createProvider).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ method: "keyword", fallback: { code: "rate_limited" } });
+    });
+
+    test.each([
+      ["a request timeout", () => real(hanging(), 20), "timeout"],
+      ["a network failure", () => real(vi.fn(async () => Promise.reject(new TypeError("offline")))), "unavailable"],
+      ["a server error", () => real(answering(503)), "unavailable"],
+      ["a refused query", () => real(answering(400)), "rejected"],
+    ])("does not start after %s", async (_, createProvider, code) => {
+      await indexed("Atlas", "Warehouse maps.");
+      const first = await search({}, { createProvider: createProvider(), now: at(0) });
+      expect(first.fallback).toMatchObject({ code });
+
+      expect(await search({}, { ...voyage(), now: at(1) })).toMatchObject({ method: "semantic" });
+    });
+
+    test("does not start when the caller abandons the query", async () => {
+      await indexed("Atlas");
+      const controller = new AbortController();
+      const send = hanging();
+      const searching = search({ signal: controller.signal }, { createProvider: real(send), now: at(0) });
+      await vi.waitFor(() => expect(send).toHaveBeenCalled());
+      controller.abort();
+      await expect(searching).rejects.toMatchObject({ code: "aborted" });
+
+      expect(await search({}, { ...voyage(), now: at(1) })).toMatchObject({ method: "semantic" });
+    });
+
+    test("does not start when a repair request times out", async () => {
+      await indexed("Atlas");
+      await project("Waiting");
+      const send = hanging();
+      const fast = real(send, 20)!;
+      const provider = voyage();
+      // The query is answered; the repair request never is.
+      await search({}, { createProvider: (options) => (options.timeoutMs === QUERY_TIMEOUT_MS ? provider.createProvider(options) : fast(options)), now: at(0) });
+      expect(send).toHaveBeenCalledTimes(1);
+
+      expect(await search({}, { ...voyage(), now: at(1) })).toMatchObject({ method: "semantic" });
     });
   });
 

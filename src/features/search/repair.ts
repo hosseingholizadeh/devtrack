@@ -2,7 +2,7 @@ import type { Database } from "@/lib/db/client";
 import { sourceHash } from "./chunker";
 import { holdReason, indexProject } from "./indexer";
 import { isComplete, type IndexStatusRow } from "./repository";
-import { VoyageError, type EmbeddingProvider } from "./voyage";
+import { VoyageError, type EmbeddingProvider, type VoyageErrorCode } from "./voyage";
 
 // Server only. Search-time repair: brings a few of an owner's projects up to date while someone is searching. What it
 // leaves is picked up by a later search or by the backfill.
@@ -63,7 +63,12 @@ export type RepairOptions = {
   clock: () => number;
 };
 
-export type RepairReport = { attempted: boolean; repaired: number };
+export type RepairReport = {
+  attempted: boolean;
+  repaired: number;
+  /** The account or the setup is at fault. It ended the repair. */
+  accountFailure?: VoyageErrorCode;
+};
 
 /**
  * Indexes up to `limit` of the projects that are due, one after another, each at most once. `statuses` must be the
@@ -96,7 +101,11 @@ export async function repairIndex(
       const result = await indexProject(db, provider, { ownerId, projectId }, { signal: bounded, share: "join", now });
       if (result.status === "indexed") report.repaired++;
       // The account or the setup is at fault: the next project would fail too.
-      else if (result.status === "failed" && result.account) break;
+      else if (result.status === "failed" && result.account) {
+        // Only codes of Voyage are the account's: "unchunkable" is about one project.
+        report.accountFailure = result.code as VoyageErrorCode;
+        break;
+      }
     } catch (error) {
       // The budget ran out, or a run that this one had joined was abandoned by its own caller.
       if (!(error instanceof VoyageError && error.code === "aborted") || signal?.aborted) throw error;

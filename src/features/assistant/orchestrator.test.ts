@@ -118,7 +118,7 @@ const failure = (reason: FailureReason) => ({
 });
 
 describe("request", () => {
-  test("sends the approved configuration, and only the three tools", async () => {
+  test("sends the approved configuration, and only the four tools", async () => {
     const { client, requests, urls } = provider(grounded("Hello"));
     expect(await ask(client, "  Hi  ")).toEqual({ status: "answered", answer: "Hello", sources: [] });
 
@@ -132,7 +132,12 @@ describe("request", () => {
       system: systemPrompt("2026-03-11", "UTC"),
       messages: [{ role: "user", content: "Hi" }],
     });
-    expect((body.tools as Anthropic.Tool[]).map((t) => t.name)).toEqual(["list_projects", "count_projects", "get_project"]);
+    expect((body.tools as Anthropic.Tool[]).map((t) => t.name)).toEqual([
+      "list_projects",
+      "find_projects",
+      "count_projects",
+      "get_project",
+    ]);
     for (const key of ["temperature", "top_p", "top_k", "thinking", "fallbacks", "stream"]) {
       expect(body).not.toHaveProperty(key);
     }

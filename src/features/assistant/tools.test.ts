@@ -4,7 +4,7 @@ import { SEARCH_LIMIT } from "@/features/projects/repository";
 import { projects } from "@/features/projects/schema";
 import type { Database } from "@/lib/db/client";
 import { createTestDb, createTestUser } from "@/test/test-db";
-import { executeTool, toolDefinitions, type ToolContext } from "./tools";
+import { executeTool, newTurn, toolDefinitions, type ToolContext } from "./tools";
 
 let db: Database;
 let close: () => Promise<void>;
@@ -17,7 +17,7 @@ beforeAll(async () => {
   ({ db, close } = await createTestDb());
   const owner = await createTestUser(db);
   other = await createTestUser(db, "other@example.com");
-  context = { db, ownerId: owner, now: new Date("2026-03-11T12:00:00Z") };
+  context = { db, ownerId: owner, turn: newTurn(), now: new Date("2026-03-11T12:00:00Z") };
   const [mine, theirs] = await db
     .insert(projects)
     .values([
@@ -37,8 +37,8 @@ const run = async (name: string, input: unknown, overrides: Partial<ToolContext>
 };
 
 describe("definitions", () => {
-  test("offers exactly the three tools, none of which accepts anything undeclared or an owner", () => {
-    expect(toolDefinitions.map((t) => t.name)).toEqual(["list_projects", "count_projects", "get_project"]);
+  test("offers exactly the four tools, none of which accepts anything undeclared or an owner", () => {
+    expect(toolDefinitions.map((t) => t.name)).toEqual(["list_projects", "find_projects", "count_projects", "get_project"]);
     for (const { input_schema } of toolDefinitions) {
       expect(input_schema).toMatchObject({ type: "object", additionalProperties: false });
       expect(JSON.stringify(input_schema)).not.toMatch(/owner|user_?id/i);
@@ -53,7 +53,8 @@ describe("definitions", () => {
       "sort",
       "includeDescription",
     ]);
-    expect(toolDefinitions[2].input_schema.required).toEqual(["id"]);
+    expect(toolDefinitions[1].input_schema.required).toEqual(["query"]);
+    expect(toolDefinitions[3].input_schema.required).toEqual(["id"]);
   });
 });
 
@@ -103,9 +104,13 @@ describe("execution", () => {
 
   test("the owner comes only from the context", async () => {
     expect(await run("list_projects", {}, { ownerId: other })).toMatchObject({ projects: [{ name: "Theirs" }] });
-    for (const name of ["list_projects", "count_projects", "get_project"]) {
+    for (const name of ["list_projects", "find_projects", "count_projects", "get_project"]) {
       for (const key of ["ownerId", "owner_id", "userId"]) {
-        const result = await executeTool(context, name, { ...(name === "get_project" && { id: mineId }), [key]: other });
+        const result = await executeTool(context, name, {
+          ...(name === "get_project" && { id: mineId }),
+          ...(name === "find_projects" && { query: "anything" }),
+          [key]: other,
+        });
         expect(result).toMatchObject({ ok: false, error: expect.stringContaining(key) });
       }
     }

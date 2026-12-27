@@ -3,6 +3,7 @@ import type { Database } from "@/lib/db/client";
 import { withStatementTimeout } from "@/lib/db/timeout";
 import { isSemanticSearchEnabled } from "./auto-index";
 import { chunkProject, type Chunk, type SearchableProject } from "./chunker";
+import { activeCooldown, startCooldown } from "./cooldown";
 import { indexStatus, REPAIR_CALL_TIMEOUT_MS, repairIndex, type RepairReport, type UnindexedReason } from "./repair";
 import { listIndexStatus, searchByKeyword, searchByVector } from "./repository";
 import { EMBEDDING_DIMENSIONS } from "./schema";
@@ -18,6 +19,9 @@ import {
 
 // Server only: never import this from a client component. Finds the projects of one owner that are relevant to a
 // question, by meaning, or by keywords when meaning cannot be used.
+//
+// A search has two steps: `prepareRetrieval` does everything that involves Voyage, and `searchPrepared` only reads the
+// database, so that a caller can run it in its own transaction. `retrieveProjects` does both.
 //
 // Neither the query nor project text is logged. No transaction is open while Voyage works.
 
@@ -71,17 +75,22 @@ export type Fallback =
   | { used: false }
   /**
    * `disabled`: semantic search is off. `index_empty`: nothing of this owner can be searched by meaning.
-   * `provider_unavailable`: the query could not be embedded.
+   * `provider_unavailable`: the query could not be embedded, or Voyage refused the account a moment ago and was not
+   * asked (see `cooldown.ts`).
    */
   | { used: true; reason: "disabled" | "index_empty" }
   | { used: true; reason: "provider_unavailable"; code: VoyageErrorCode };
 
+/**
+ * While semantic search is off the index is not looked at: `incomplete` is true, as nothing says otherwise, and
+ * `unindexedCount` is null.
+ */
 export type IndexingReport = {
   /** Some of the owner's projects are not fully indexed, so a semantic search may miss them. */
   incomplete: boolean;
   repairAttempted: boolean;
   repaired: number;
-  unindexedCount: number;
+  unindexedCount: number | null;
   /** The first `MAX_UNINDEXED_LISTED` of them. */
   unindexed: { projectId: string; projectName: string; reason: UnindexedReason }[];
 };
@@ -129,14 +138,27 @@ function excerpt(project: SearchableProject, terms: readonly string[]): Chunk {
   return chunks.reduce((best, chunk) => (found(chunk) > found(best) ? chunk : best));
 }
 
+/** What `searchPrepared` needs. It holds the query, so it is not logged either. */
+export type PreparedRetrieval = {
+  ownerId: string;
+  query: string;
+  topK: number;
+  /** Set when the query is to be searched by meaning. */
+  vector?: number[];
+  fallback: Fallback;
+  indexing: IndexingReport;
+  /** How many projects the owner has, when preparing read them: not while semantic search is off. */
+  totalProjects?: number;
+};
+
 async function keywordResults(
-  db: Database,
+  tx: Database,
   ownerId: string,
   query: string,
   topK: number,
 ): Promise<RetrievedProject[]> {
   const terms = searchTerms(query).slice(0, MAX_KEYWORD_TERMS);
-  const rows = await withStatementTimeout(db, (tx) => searchByKeyword(tx, ownerId, terms, topK));
+  const rows = await searchByKeyword(tx, ownerId, terms, topK);
   return rows.map((row, at) => ({
     rank: at + 1,
     projectId: row.projectId,
@@ -147,16 +169,18 @@ async function keywordResults(
 }
 
 /**
- * Ranked projects of the owner for a natural-language query. Also repairs a few projects whose index is missing or out
- * of date. While `SEMANTIC_SEARCH_ENABLED` is off, nothing is sent to Voyage.
+ * Everything of a search that may call Voyage: reads the state of the owner's index, embeds the query, and repairs a few
+ * projects whose index is missing or out of date. While `SEMANTIC_SEARCH_ENABLED` is off, nothing is sent to Voyage.
  *
- * A failure of Voyage leads to a keyword search. Invalid arguments, the caller's abort and a `DatabaseError` are thrown.
+ * Pass the application's database, never an open transaction: it runs its own short ones, and none is open while Voyage
+ * works. A failure of Voyage leads to a keyword search. Invalid arguments, the caller's abort and a `DatabaseError` are
+ * thrown.
  */
-export async function retrieveProjects(
+export async function prepareRetrieval(
   db: Database,
   { ownerId, query, topK = DEFAULT_TOP_K, repairLimit = DEFAULT_REPAIR_LIMIT, signal }: RetrievalRequest,
   { createProvider = createVoyageEmbeddings, now = () => new Date(), clock = () => performance.now() }: RetrievalDependencies = {},
-): Promise<RetrievalResult> {
+): Promise<PreparedRetrieval> {
   if (!isUuid(ownerId)) throw new TypeError("An owner id (uuid) is required.");
   const text = readQuery(query);
   integer(topK, "topK", 1, MAX_TOP_K);
@@ -169,12 +193,15 @@ export async function retrieveProjects(
     const at = now();
     return rows.map((row) => indexStatus(row, at));
   };
-  let statuses = await readStatuses();
+  // Reading the state costs every name and description of the owner, for nothing while semantic search is off.
+  let statuses = enabled ? await readStatuses() : [];
 
   let fallback: Fallback = { used: false };
   let vector: number[] | undefined;
+  const cooling = enabled ? activeCooldown(now()) : undefined;
   if (!enabled) fallback = { used: true, reason: "disabled" };
   else if (!statuses.some((status) => status.searchable)) fallback = { used: true, reason: "index_empty" };
+  else if (cooling) fallback = { used: true, reason: "provider_unavailable", code: cooling };
   else {
     try {
       const provider = createProvider({ timeoutMs: QUERY_TIMEOUT_MS, maxRetries: 0 });
@@ -185,15 +212,17 @@ export async function retrieveProjects(
     } catch (error) {
       if (!(error instanceof VoyageError) || signal?.aborted) throw error;
       console.error("Query embedding failed", { code: error.code });
+      startCooldown(error.code, now());
       vector = undefined;
       fallback = { used: true, reason: "provider_unavailable", code: error.code };
     }
   }
 
-  // Not while semantic search is off, nor right after Voyage has failed. With an empty index it runs, so that a later
-  // search has something to search.
+  // Not while semantic search is off, during a cooldown, nor right after Voyage has failed. With an empty index it runs,
+  // so that a later search has something to search.
+  const failedNow = fallback.used && fallback.reason === "provider_unavailable";
   let repair: RepairReport = { attempted: false, repaired: 0 };
-  if (enabled && !(fallback.used && fallback.reason === "provider_unavailable") && repairLimit > 0) {
+  if (enabled && !cooling && !failedNow && repairLimit > 0) {
     let provider: EmbeddingProvider | undefined;
     try {
       provider = createProvider({ timeoutMs: REPAIR_CALL_TIMEOUT_MS, maxRetries: 0 });
@@ -203,42 +232,62 @@ export async function retrieveProjects(
     }
     if (provider) {
       repair = await repairIndex(db, provider, statuses, { ownerId, limit: repairLimit, signal, now, clock });
+      if (repair.accountFailure) startCooldown(repair.accountFailure, now());
       if (repair.attempted) statuses = await readStatuses();
     }
   }
   signal?.throwIfAborted();
 
-  let results: RetrievedProject[] | undefined;
-  if (vector) {
-    const matches = await withStatementTimeout(db, (tx) =>
-      searchByVector(tx, ownerId, EMBEDDING_MODEL_ID, vector, topK),
-    );
-    // Everything searchable was edited or deleted while this search ran.
-    if (matches.length === 0) fallback = { used: true, reason: "index_empty" };
-    else {
-      results = matches.map(({ distance, ...match }, at) => ({
-        rank: at + 1,
-        ...match,
-        score: { kind: "cosine", distance, similarity: 1 - distance },
-      }));
-    }
-  }
-  const method = results ? "semantic" : "keyword";
-  results ??= await keywordResults(db, ownerId, text, topK);
-
   const unindexed = statuses.flatMap(({ projectId, projectName, reason }) =>
     reason ? [{ projectId, projectName, reason }] : [],
   );
   return {
-    method,
+    ownerId,
+    query: text,
+    topK,
+    vector,
     fallback,
-    results,
     indexing: {
-      incomplete: unindexed.length > 0,
+      incomplete: !enabled || unindexed.length > 0,
       repairAttempted: repair.attempted,
       repaired: repair.repaired,
-      unindexedCount: unindexed.length,
+      unindexedCount: enabled ? unindexed.length : null,
       unindexed: unindexed.slice(0, MAX_UNINDEXED_LISTED),
     },
+    totalProjects: enabled ? statuses.length : undefined,
   };
+}
+
+/**
+ * The search itself: database reads only, scoped to the prepared owner. Run it inside `withStatementTimeout`. The
+ * indexing report is the one taken while preparing.
+ */
+export async function searchPrepared(
+  tx: Database,
+  { ownerId, query, topK, vector, fallback, indexing }: PreparedRetrieval,
+): Promise<RetrievalResult> {
+  if (vector) {
+    const matches = await searchByVector(tx, ownerId, EMBEDDING_MODEL_ID, vector, topK);
+    if (matches.length > 0) {
+      const results = matches.map(({ distance, ...match }, at) => ({
+        rank: at + 1,
+        ...match,
+        score: { kind: "cosine" as const, distance, similarity: 1 - distance },
+      }));
+      return { method: "semantic", fallback, results, indexing };
+    }
+    // Everything searchable was edited or deleted while this search ran.
+    fallback = { used: true, reason: "index_empty" };
+  }
+  return { method: "keyword", fallback, results: await keywordResults(tx, ownerId, query, topK), indexing };
+}
+
+/** Ranked projects of the owner for a natural-language query: `prepareRetrieval`, then `searchPrepared`. */
+export async function retrieveProjects(
+  db: Database,
+  request: RetrievalRequest,
+  dependencies: RetrievalDependencies = {},
+): Promise<RetrievalResult> {
+  const prepared = await prepareRetrieval(db, request, dependencies);
+  return withStatementTimeout(db, (tx) => searchPrepared(tx, prepared));
 }
