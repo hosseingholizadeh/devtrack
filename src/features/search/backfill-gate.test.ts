@@ -19,7 +19,7 @@ const request = (target: Target, environment: string, change: Partial<ExecutionR
   target,
   environment,
   confirm: confirmationFor(environment, target),
-  allowRemote: target !== LOCAL,
+  allowRemote: target !== LOCAL || environment !== "local",
   allowProduction: environment === "production",
   scoped: true,
   flagOn: false,
@@ -44,6 +44,12 @@ describe("before connecting", () => {
     ["no environment", request(LOCAL, "local", { environment: undefined }), "--environment"],
     ["an unknown environment", request(LOCAL, "staging"), "--environment"],
     ["a remote database called local", request(REMOTE, "local"), "not a local environment"],
+    [
+      "production behind a local address, not allowed as remote",
+      request(LOCAL, "production", { allowRemote: false }),
+      "--allow-remote",
+    ],
+    ["preview behind a local address", request(LOCAL, "preview", { allowRemote: false }), "--allow-remote"],
     ["production not allowed", request(REMOTE, "production", { allowProduction: false }), "--allow-production"],
     ["no scope", request(LOCAL, "local", { scoped: false }), "--all-owners"],
     ["an allowlist that allows nobody", request(LOCAL, "local", { allowsSomeone: false }), "allows no owner"],
@@ -75,12 +81,14 @@ describe("after connecting", () => {
   });
 
   test.each<[string, string, Target, string | undefined, string | undefined]>([
-    ["an unmarked local database", "local", LOCAL, undefined, undefined],
+    ["a marked local database", "local", LOCAL, "local", undefined],
     ["a matching mark", "production", REMOTE, "production", undefined],
     ["production reached through a local tunnel", "local", LOCAL, "production", 'marked "production"'],
     ["production called preview", "preview", REMOTE, "production", 'marked "production"'],
     ["a mistyped mark", "production", REMOTE, "prod", 'marked "prod"'],
-    ["an unmarked remote database", "preview", REMOTE, undefined, "COMMENT ON DATABASE devtrack"],
+    ["an unmarked remote database", "preview", REMOTE, undefined, 'COMMENT ON DATABASE "devtrack"'],
+    ["an unmarked database at a local address", "local", LOCAL, undefined, "not marked"],
+    ["a local mark for a production run", "production", LOCAL, "local", 'marked "local"'],
   ])("judges %s", (_, environment, target, marker, why) => {
     const refusal = markerRefusal(environment, target, marker);
     if (why) expect(refusal).toContain(why);

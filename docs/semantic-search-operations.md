@@ -146,17 +146,26 @@ node scripts/backfill-search-index.mjs                     # dry run: no API cal
 It reads `DATABASE_URL` from the shell only. To send anything it needs, all at once: `--execute`, `--environment`,
 `--confirm` with the value the dry run prints, a scope (`--owner`, `--project` or `--all-owners`), and
 `--while-disabled` unless the flag is on in that shell. The flag it sees is the shell's, not the deployment's.
-Remote databases also need `--allow-remote`, a mark on the database, and a direct (not `-pooler`) connection;
-production needs `--allow-production`. The script's header lists everything.
+The database must also carry a mark of its environment, and a remote one needs a direct (not `-pooler`) connection.
+`preview` and `production` need `--allow-remote`, production `--allow-production` too. The script's header lists
+everything.
 
 ```sql
--- Once per database, by its owner. A branch or copy of production keeps the mark until you change it.
-COMMENT ON DATABASE devtrack IS 'devtrack:environment=production';
+-- Once per database, by its owner, and only when sure which database you are connected to.
+COMMENT ON DATABASE devtrack IS 'devtrack:environment=production';   -- or preview, or local
 ```
 
+**The mark decides, not the address.** A tunnel or a proxy makes a database anywhere look like `localhost`, so an
+unmarked database is refused wherever it appears to be, and one marked `preview` or `production` is remote however it
+is reached. A development database needs `devtrack:environment=local`.
+
+**The mark is your statement about the database, not something the script can verify**, and a `localhost` address is
+not proof either. Never mark a database `local` that is not on this machine: reached through a tunnel, it would be
+indexed as local. A branch or a copy can carry the mark of its original (a Neon branch, or `pg_dump --create`), so after
+copying a `local` database anywhere else, mark the copy before doing anything with it.
+
 A run sends 25 projects by default, 500 at most (`--limit`). Run it again to continue. One run at a time per database.
-Ctrl+C stops between projects. An account refusal, or 5 failures in a row, ends the run. A local tunnel to an
-unmarked remote database looks local: mark production.
+Ctrl+C stops between projects. An account refusal, or 5 failures in a row, ends the run.
 
 Every scope, `--all-owners` included, sends only owners that `SEMANTIC_SEARCH_OWNER_IDS` allows **in the shell that
 runs the script**; set it to the same value as the deployment. Unset allows nobody. Projects left out are reported as

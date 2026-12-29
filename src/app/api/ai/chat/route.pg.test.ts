@@ -2,8 +2,8 @@
 //
 // The route against a real PostgreSQL server, with a save that outlives the transaction deadline: the API answers
 // 504, and nothing may be stored afterwards. Skipped unless TEST_DATABASE_URL is set (see
-// features/projects/migrations.pg.test.ts). Creates its own database, `<name>_route_test`, and drops it, so the user
-// in TEST_DATABASE_URL needs CREATEDB (CI's has it, see .github/workflows/ci.yml).
+// features/projects/migrations.pg.test.ts). Uses its own database, `<name>_route_test` (see test/pg-database.ts), so
+// the user in TEST_DATABASE_URL needs CREATEDB (CI's has it, see .github/workflows/ci.yml).
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -14,6 +14,7 @@ import { getCurrentUser } from "@/features/auth/session";
 import { getDb, type Database } from "@/lib/db/client";
 import * as schema from "@/lib/db/schema";
 import { projects } from "@/features/projects/schema";
+import { emptySuiteDatabase } from "@/test/pg-database";
 import { createTestUser } from "@/test/test-db";
 import { POST } from "./route";
 
@@ -38,26 +39,16 @@ const ORIGIN = "https://devtrack.example";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe.skipIf(!url)("real PostgreSQL", () => {
-  const databaseName = url ? `${new URL(url).pathname.slice(1).replace(/_test$/, "")}_route_test` : "";
-  const connection = (name: string) => {
-    const target = new URL(url!);
-    target.pathname = `/${name}`;
-    return target.toString();
-  };
-  let admin: Pool;
+  let database: { name: string; url: string };
   let pool: Pool;
   let db: Database;
   let projectId: string;
   const count = async (table: string) => (await pool.query(`select count(*)::int as n from ${table}`)).rows[0].n;
 
   beforeAll(async () => {
-    if (!new URL(url!).pathname.endsWith("_test")) throw new Error("TEST_DATABASE_URL must name a *_test database");
-    admin = new Pool({ connectionString: url });
-    await admin.query(`drop database if exists ${databaseName} with (force)`);
-    await admin.query(`create database ${databaseName}`);
-    pool = new Pool({ connectionString: connection(databaseName), max: 10 });
-    // `end()` resolves before the connections have closed, so the forced drop in `afterAll` can still terminate them.
-    // The pool reports that as an "error" event, which fails the run when nobody listens.
+    database = await emptySuiteDatabase(url!, "route");
+    pool = new Pool({ connectionString: database.url, max: 10 });
+    // A connection that the server closes is an "error" event, which fails the run when nobody listens.
     pool.on("error", () => {});
     db = drizzle(pool, { schema }) as unknown as Database;
     await migrate(db as unknown as ReturnType<typeof drizzle>, { migrationsFolder: "./drizzle" });
@@ -65,11 +56,7 @@ describe.skipIf(!url)("real PostgreSQL", () => {
     [{ id: projectId }] = await db.insert(projects).values({ ownerId: owner, name: "Mine" }).returning();
     vi.mocked(getCurrentUser).mockResolvedValue({ id: owner, name: "n", email: "e@example.com" });
   }, 60_000);
-  afterAll(async () => {
-    await pool?.end();
-    await admin?.query(`drop database if exists ${databaseName} with (force)`);
-    await admin?.end();
-  });
+  afterAll(() => pool?.end());
 
   beforeEach(async () => {
     vi.stubEnv("BETTER_AUTH_SECRET", "s".repeat(32));

@@ -125,7 +125,9 @@ npm run build
   database.
 - Set `TEST_DATABASE_URL` (see `.env.example`) to also run the `*.pg.test.ts` files against a real PostgreSQL.
   That database is wiped, so its name must end in `_test`. With the Docker database, create one once with
-  `docker compose exec db createdb -U postgres devtrack_test`.
+  `docker compose exec db createdb -U postgres devtrack_test`. Some files use a database of their own beside it
+  (such as `devtrack_indexer_test`), so the user needs `CREATEDB`. These are kept between runs and emptied at the start
+  of each: dropping them during a run stalled the whole server.
 - Component tests use Testing Library. The Claude Code hooks have their own tests and run with
   `npm test`.
 

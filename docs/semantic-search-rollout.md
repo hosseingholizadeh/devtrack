@@ -44,7 +44,8 @@ whether to go on without it. Keep the report.
 Needs: **approval to process production data**, covering what is sent, to whom, and whose projects. Users whose
 projects are sent should have agreed, or the terms they accepted should cover it.
 
-1. Mark the database: `COMMENT ON DATABASE <name> IS 'devtrack:environment=production';`
+1. Mark the database: `COMMENT ON DATABASE <name> IS 'devtrack:environment=production';` Nothing is indexed without
+   a mark, however the database is reached.
 2. In the shell, set `SEMANTIC_SEARCH_OWNER_IDS` to the approved owner id(s), and `DATABASE_URL` with `Read-Host`
    (direct connection, not pooled).
 3. `node scripts/backfill-search-index.mjs --owner=<id> --environment=production` (a dry run). It must report nothing

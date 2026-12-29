@@ -22,14 +22,16 @@
 //   --environment=NAME   local, preview or production. Must agree with the database's own mark (see below).
 //   --confirm=VALUE      The exact value a dry run prints for this database and environment.
 //   --while-disabled     Required unless SEMANTIC_SEARCH_ENABLED is "true" in this shell.
-//   --allow-remote       Required for a database that is not on this machine.
+//   --allow-remote       Required for a preview or production database, and for any address but this machine's.
 //   --allow-production   Required with --environment=production.
 //
 //   --dry-run            The default, spelled out. Wins over --execute.
 //   --rpm=N              At most N requests to Voyage a minute, for an account with a low rate limit.
 //
-// A database that is not on this machine must be marked with its environment before it can be indexed:
-//   COMMENT ON DATABASE <name> IS 'devtrack:environment=preview';
+// Every database, one on this machine included, must be marked with its environment before it can be indexed:
+//   COMMENT ON DATABASE <name> IS 'devtrack:environment=local';
+// The mark decides, not the address: a tunnel makes a remote database look local. Mark a database only once you know
+// which one you are connected to.
 // One backfill at a time per database. Run it again to continue: what is indexed is left alone.
 //
 // DATABASE_URL, and VOYAGE_API_KEY with --execute, must already be set in the environment. No environment files are
@@ -230,6 +232,9 @@ try {
   console.log(`This batch: ${size(report.estimate.batch)}`);
   console.log(`Everything that needs indexing: ${size(report.estimate.all)}`);
   if (dryRun) {
+    if (marker === undefined) {
+      console.log("This database is not marked: nothing can be indexed until it is (see the top of this script).");
+    }
     const name = gate.ENVIRONMENTS.includes(environment) ? environment : (marker ?? "<environment>");
     console.log(`To execute against this database: --confirm=${gate.confirmationFor(name, target)}`);
     if (overriding) {

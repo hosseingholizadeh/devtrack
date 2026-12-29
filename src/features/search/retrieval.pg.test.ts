@@ -1,8 +1,8 @@
 // @vitest-environment node
 //
 // Retrieval and repair across several connections. Skipped unless TEST_DATABASE_URL is set (see
-// features/projects/migrations.pg.test.ts). Creates its own database next to that one and drops it afterwards, so the
-// user needs CREATEDB. Nothing here calls Voyage.
+// features/projects/migrations.pg.test.ts). Uses its own database next to that one (see test/pg-database.ts). Nothing
+// here calls Voyage.
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import { projects } from "@/features/projects/schema";
 import type { Database } from "@/lib/db/client";
 import * as schema from "@/lib/db/schema";
+import { emptySuiteDatabase } from "@/test/pg-database";
 import { fakeProvider, gate } from "@/test/search";
 import { createTestUser } from "@/test/test-db";
 import { indexProject } from "./indexer";
@@ -23,31 +24,20 @@ const url = process.env.TEST_DATABASE_URL;
 const QUERY = "warehouse maps";
 
 describe.skipIf(!url)("retrieval on real PostgreSQL", { timeout: 30_000 }, () => {
-  const databaseName = url ? `${new URL(url).pathname.slice(1).replace(/_test$/, "")}_retrieval_test` : "";
-  let admin: Pool;
   let pool: Pool;
   let db: Database;
   let owner: string;
 
   beforeAll(async () => {
-    if (!new URL(url!).pathname.endsWith("_test")) throw new Error("TEST_DATABASE_URL must name a *_test database");
-    admin = new Pool({ connectionString: url });
-    await admin.query(`drop database if exists ${databaseName} with (force)`);
-    await admin.query(`create database ${databaseName}`);
-    const target = new URL(url!);
-    target.pathname = `/${databaseName}`;
-    pool = new Pool({ connectionString: target.toString(), max: 20 });
-    // The forced drop in `afterAll` can terminate connections that are still closing.
+    const database = await emptySuiteDatabase(url!, "retrieval");
+    pool = new Pool({ connectionString: database.url, max: 20 });
+    // A connection that the server closes is an "error" event, which fails the run when nobody listens.
     pool.on("error", () => {});
     db = drizzle(pool, { schema }) as unknown as Database;
     await migrate(db as unknown as ReturnType<typeof drizzle>, { migrationsFolder: "./drizzle" });
     owner = await createTestUser(db);
   }, 60_000);
-  afterAll(async () => {
-    await pool?.end();
-    await admin?.query(`drop database if exists ${databaseName} with (force)`);
-    await admin?.end();
-  });
+  afterAll(() => pool?.end());
   beforeEach(async () => {
     vi.stubEnv("SEMANTIC_SEARCH_ENABLED", "true");
     vi.stubEnv("SEMANTIC_SEARCH_OWNER_IDS", "*");

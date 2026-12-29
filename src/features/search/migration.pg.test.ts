@@ -1,18 +1,17 @@
 // @vitest-environment node
 //
 // Migration 0004 against a server, while another session is using the table. Skipped unless TEST_DATABASE_URL is set
-// (see features/projects/migrations.pg.test.ts). Creates a database next to that one and drops it afterwards.
+// (see features/projects/migrations.pg.test.ts). Uses its own database next to that one (see test/pg-database.ts).
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { emptySuiteDatabase } from "@/test/pg-database";
 import { firstMigrations } from "@/test/test-db";
 
 const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)("migration 0004 against a server", { timeout: 60_000 }, () => {
-  const databaseName = url ? `${new URL(url).pathname.slice(1).replace(/_test$/, "")}_migration_test` : "";
-  let admin: Pool;
   let pool: Pool;
 
   const added = async () => {
@@ -25,21 +24,12 @@ describe.skipIf(!url)("migration 0004 against a server", { timeout: 60_000 }, ()
   };
 
   beforeAll(async () => {
-    if (!new URL(url!).pathname.endsWith("_test")) throw new Error("TEST_DATABASE_URL must name a *_test database");
-    admin = new Pool({ connectionString: url });
-    await admin.query(`drop database if exists ${databaseName} with (force)`);
-    await admin.query(`create database ${databaseName}`);
-    const target = new URL(url!);
-    target.pathname = `/${databaseName}`;
-    pool = new Pool({ connectionString: target.toString() });
+    const database = await emptySuiteDatabase(url!, "migration");
+    pool = new Pool({ connectionString: database.url });
     pool.on("error", () => {});
     await migrate(drizzle(pool), { migrationsFolder: firstMigrations(4) });
   }, 60_000);
-  afterAll(async () => {
-    await pool?.end();
-    await admin?.query(`drop database if exists ${databaseName} with (force)`);
-    await admin?.end();
-  });
+  afterAll(() => pool?.end());
 
   test("gives up on a busy table, applying nothing, and succeeds when run again", async () => {
     const busy = await pool.connect();

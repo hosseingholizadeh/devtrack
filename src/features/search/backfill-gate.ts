@@ -1,10 +1,12 @@
 // The checks a backfill must pass before it may send anything, for `scripts/backfill-search-index.mjs`. Every one
 // fails closed. Nothing here reads the environment or a file: what is checked is passed in.
 //
-// The database says which environment it is, in its comment:
+// Only the database itself says which environment it is, in its comment:
 //   COMMENT ON DATABASE <name> IS 'devtrack:environment=production';
-// A host name cannot say that. A branch or a copy of a marked database carries the mark with it, so a copy of
-// production is treated as production until someone marks it otherwise.
+// An address cannot say that: a tunnel or a proxy on this machine makes a database anywhere look like "localhost". So
+// nothing is indexed without a mark, and one that is not marked "local" is treated as remote however it is reached. A
+// branch or a copy of a marked database carries the mark with it, so a copy of production is production until someone
+// marks it otherwise.
 
 export const ENVIRONMENTS = ["local", "preview", "production"] as const;
 export type Environment = (typeof ENVIRONMENTS)[number];
@@ -62,6 +64,9 @@ export function refusalFor(request: ExecutionRequest): string | undefined {
     return `Say which environment this is with --environment=${ENVIRONMENTS.join("|")}.`;
   }
   if (environment === "local" && !isLocal(target)) return "A database on another machine is not a local environment.";
+  if (environment !== "local" && !allowRemote) {
+    return `A ${environment} database is remote, even behind a local address. Add --allow-remote.`;
+  }
   if (environment === "production" && !allowProduction) return "Production needs --allow-production.";
   if (!scoped) return "Choose what to index: --owner=ID, --project=ID, or --all-owners.";
   if (!allowsSomeone && !override) {
@@ -78,14 +83,19 @@ export function refusalFor(request: ExecutionRequest): string | undefined {
   return undefined;
 }
 
-/** Why the connected database may not be indexed as `environment`. `marker` is what its comment declares. */
+/** How to mark `target`'s database: for the person who knows which database that is. */
+export const markingStatement = (environment: string, target: Target) =>
+  `COMMENT ON DATABASE "${target.database.replaceAll('"', '""')}" IS 'devtrack:environment=${environment}';`;
+
+/**
+ * Why the connected database may not be indexed as `environment`. `marker` is what its comment declares: without one
+ * that matches, the environment is not established, wherever the database appears to be.
+ */
 export function markerRefusal(environment: string, target: Target, marker: string | undefined): string | undefined {
-  if (marker !== undefined && marker !== environment) {
-    return `This database is marked "${marker}", not "${environment}".`;
+  if (marker === undefined) {
+    return `This database is not marked, so which environment it is cannot be told. Once you are sure, mark it: ${markingStatement(environment, target)}`;
   }
-  if (marker === undefined && !isLocal(target)) {
-    return `This database is not marked. Mark it first: COMMENT ON DATABASE ${target.database} IS 'devtrack:environment=${environment}';`;
-  }
+  if (marker !== environment) return `This database is marked "${marker}", not "${environment}".`;
   return undefined;
 }
 

@@ -1,15 +1,17 @@
 // @vitest-environment node
 //
 // The backfill script's safety checks against a real server. Skipped unless TEST_DATABASE_URL is set (see
-// features/projects/migrations.pg.test.ts). Creates its own databases next to that one and drops them afterwards, so
-// the user needs CREATEDB. Voyage is replaced inside the script's process: nothing leaves this machine.
-import { spawn } from "node:child_process";
+// features/projects/migrations.pg.test.ts). Uses its own databases next to that one (see
+// test/pg-database.ts). Voyage is replaced inside the script's process: nothing leaves this machine.
+import { connect, createServer, type AddressInfo, type Server } from "node:net";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Client, Pool } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import type { Database } from "@/lib/db/client";
 import * as schema from "@/lib/db/schema";
+import { runNodeScript, stopNodeScripts } from "@/test/node-scripts";
+import { emptySuiteDatabase } from "@/test/pg-database";
 import { createTestUser, firstMigrations } from "@/test/test-db";
 import { acquireBackfillLock } from "./backfill-gate";
 
@@ -27,53 +29,46 @@ globalThis.fetch = async (address, init) => {
 `)}`;
 
 describe.skipIf(!url)("the backfill script against a server", { timeout: 60_000 }, () => {
-  const base = url ? new URL(url).pathname.slice(1).replace(/_test$/, "") : "";
-  const databaseName = `${base}_backfill_test`;
-  const oldName = `${base}_backfill_old_test`;
-  const connection = (name = databaseName) => {
-    const target = new URL(url!);
-    target.pathname = `/${name}`;
-    return target.toString();
-  };
+  let databaseName: string;
+  let oldName: string;
+  let databases: Record<string, string>;
+  const connection = (name = databaseName) => databases[name];
   const confirmation = (environment: string, name = databaseName) => {
     const { hostname, port } = new URL(url!);
     return `--confirm=${environment}:${hostname}:${port || 5432}/${name}`;
   };
-  let admin: Pool;
   let pool: Pool;
   let db: Database;
   let owner: string;
   let other: string;
 
   beforeAll(async () => {
-    if (!new URL(url!).pathname.endsWith("_test")) throw new Error("TEST_DATABASE_URL must name a *_test database");
-    admin = new Pool({ connectionString: url });
-    for (const name of [databaseName, oldName]) {
-      await admin.query(`drop database if exists ${name} with (force)`);
-      await admin.query(`create database ${name}`);
-    }
+    const current = await emptySuiteDatabase(url!, "backfill");
+    const old_ = await emptySuiteDatabase(url!, "backfill_old");
+    [databaseName, oldName] = [current.name, old_.name];
+    databases = { [current.name]: current.url, [old_.name]: old_.url };
     pool = new Pool({ connectionString: connection() });
     pool.on("error", () => {});
     db = drizzle(pool, { schema }) as unknown as Database;
     await migrate(db as unknown as ReturnType<typeof drizzle>, { migrationsFolder: "./drizzle" });
     const old = new Pool({ connectionString: connection(oldName) });
-    await migrate(drizzle(old), { migrationsFolder: firstMigrations(4) });
-    await old.end();
+    try {
+      await migrate(drizzle(old), { migrationsFolder: firstMigrations(4) });
+    } finally {
+      await old.end();
+    }
     owner = await createTestUser(db);
     other = await createTestUser(db, "other@example.com");
   }, 60_000);
-  afterAll(async () => {
-    await pool?.end();
-    for (const name of [databaseName, oldName]) await admin?.query(`drop database if exists ${name} with (force)`);
-    await admin?.end();
-  });
+  afterAll(() => pool?.end());
+  afterEach(stopNodeScripts);
   beforeEach(async () => {
     await pool.query("delete from projects");
-    await mark(null);
+    await mark("local");
   });
 
   const mark = (environment: string | null) =>
-    admin.query(
+    pool.query(
       `comment on database ${databaseName} is ${environment ? `'devtrack:environment=${environment}'` : "null"}`,
     );
   async function project(name: string, ownerId = owner) {
@@ -91,20 +86,18 @@ describe.skipIf(!url)("the backfill script against a server", { timeout: 60_000 
       )
     ).rows.map((row) => row.name);
 
-  const script = (args: string[], env: Record<string, string> = {}, database = databaseName) =>
-    new Promise<{ status: number | null; output: string }>((resolve) => {
-      const inherited: NodeJS.ProcessEnv = { ...process.env };
-      delete inherited.SEMANTIC_SEARCH_ENABLED;
-      // Unless a test says otherwise, every owner is allowed: the allowlist has tests of its own.
-      inherited.SEMANTIC_SEARCH_OWNER_IDS = "*";
-      const child = spawn(process.execPath, ["--import", MOCK_VOYAGE, "scripts/backfill-search-index.mjs", ...args], {
-        env: { ...inherited, DATABASE_URL: connection(database), VOYAGE_API_KEY: "test-key-not-real", ...env },
-      });
-      let output = "";
-      child.stdout.on("data", (data) => (output += data));
-      child.stderr.on("data", (data) => (output += data));
-      child.on("close", (status) => resolve({ status, output }));
+  const script = (args: string[], env: Record<string, string> = {}, database = databaseName, address?: string) => {
+    const inherited: NodeJS.ProcessEnv = { ...process.env };
+    delete inherited.SEMANTIC_SEARCH_ENABLED;
+    // Unless a test says otherwise, every owner is allowed: the allowlist has tests of its own.
+    inherited.SEMANTIC_SEARCH_OWNER_IDS = "*";
+    return runNodeScript(["--import", MOCK_VOYAGE, "scripts/backfill-search-index.mjs", ...args], {
+      ...inherited,
+      DATABASE_URL: address ?? connection(database),
+      VOYAGE_API_KEY: "test-key-not-real",
+      ...env,
     });
+  };
   // A test database on another host, as in a container network, needs `--allow-remote`.
   const execute = ["--execute", "--environment=local", "--all-owners", "--while-disabled", "--allow-remote"];
   const executeAs = (environment: string) => [
@@ -180,6 +173,99 @@ describe.skipIf(!url)("the backfill script against a server", { timeout: 60_000 
     expect(await indexed()).toEqual([]);
 
     expect((await script([...executeAs("production"), "--allow-production"])).status).toBe(0);
+    expect(await indexed()).toEqual(["One"]);
+  });
+
+  describe("a database reached through a tunnel on this machine", () => {
+    // What a tunnel does: listens on a local port and passes the bytes to a server that may be anywhere.
+    let tunnel: Server;
+    let port: number;
+    const through = () => {
+      const address = new URL(connection());
+      address.hostname = "127.0.0.1";
+      address.port = String(port);
+      return address.toString();
+    };
+    const run = (environment: string, ...more: string[]) =>
+      script(
+        [
+          "--execute",
+          `--environment=${environment}`,
+          "--all-owners",
+          "--while-disabled",
+          `--confirm=${environment}:127.0.0.1:${port}/${databaseName}`,
+          ...more,
+        ],
+        {},
+        databaseName,
+        through(),
+      );
+
+    beforeAll(async () => {
+      const server = new URL(url!);
+      tunnel = createServer((local) => {
+        const remote = connect(Number(server.port || 5432), server.hostname);
+        local.on("error", () => remote.destroy());
+        remote.on("error", () => local.destroy());
+        local.pipe(remote).pipe(local);
+      });
+      await new Promise<void>((resolve) => tunnel.listen(0, "127.0.0.1", resolve));
+      port = (tunnel.address() as AddressInfo).port;
+    });
+    afterAll(() => new Promise((resolve) => tunnel.close(resolve)));
+    beforeEach(async () => {
+      await project("One");
+    });
+
+    test("is not taken for local because of its address", async () => {
+      await mark(null);
+
+      const { status, output } = await run("local");
+
+      expect(output).toContain(`Target database: 127.0.0.1:${port}/${databaseName}`);
+      expect(output).toContain("This database is not marked");
+      expect(status).toBe(1);
+      expect(await indexed()).toEqual([]);
+    });
+
+    test.each(["preview", "production"])("that is marked %s is indexed only as that, and as remote", async (mine) => {
+      await mark(mine);
+
+      expect((await run("local")).output).toContain(`This database is marked "${mine}"`);
+      expect((await run(mine, "--allow-production")).output).toContain("--allow-remote");
+      expect(await indexed()).toEqual([]);
+
+      const allowed = await run(mine, "--allow-remote", "--allow-production");
+
+      expect(allowed.status).toBe(0);
+      expect(await indexed()).toEqual(["One"]);
+    });
+
+    test("can be dry run unmarked, and says what is missing", async () => {
+      await mark(null);
+
+      const { status, output } = await script([], {}, databaseName, through());
+
+      expect(status).toBe(0);
+      expect(output).toContain("This database is not marked: nothing can be indexed until it is");
+      expect(await indexed()).toEqual([]);
+    });
+  });
+
+  test("indexes a marked local database at its own address without --allow-remote", async ({ skip }) => {
+    // Where the test server is on another host, its address needs the flag, mark or not.
+    skip(!["localhost", "127.0.0.1"].includes(new URL(url!).hostname));
+    await project("One");
+
+    const { status } = await script([
+      "--execute",
+      "--environment=local",
+      "--all-owners",
+      "--while-disabled",
+      confirmation("local"),
+    ]);
+
+    expect(status).toBe(0);
     expect(await indexed()).toEqual(["One"]);
   });
 

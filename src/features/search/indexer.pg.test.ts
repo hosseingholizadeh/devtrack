@@ -1,21 +1,22 @@
 // @vitest-environment node
 //
 // What PGlite's single connection cannot show: locks between connections, and the backfill script against a server.
-// Skipped unless TEST_DATABASE_URL is set (see features/projects/migrations.pg.test.ts). Creates its own database
-// next to that one and drops it afterwards, so the user needs CREATEDB.
+// Skipped unless TEST_DATABASE_URL is set (see features/projects/migrations.pg.test.ts). Uses its own database next
+// to that one (see test/pg-database.ts).
 //
 // The last test calls Voyage for real, with three made-up projects. It runs only when asked for:
 //   VOYAGE_VERIFY=1, with VOYAGE_API_KEY and TEST_DATABASE_URL set.
-import { spawn } from "node:child_process";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { projects } from "@/features/projects/schema";
 import type { Database } from "@/lib/db/client";
 import * as schema from "@/lib/db/schema";
 import { withStatementTimeout } from "@/lib/db/timeout";
+import { runNodeScript, stopNodeScripts } from "@/test/node-scripts";
+import { emptySuiteDatabase } from "@/test/pg-database";
 import { fakeProvider, gate } from "@/test/search";
 import { createTestUser } from "@/test/test-db";
 import { updateProjectDetectingTextChange } from "./auto-index";
@@ -37,37 +38,28 @@ globalThis.fetch = async (address, init) => {
 `)}`;
 
 describe.skipIf(!url)("indexing on real PostgreSQL", { timeout: 30_000 }, () => {
-  const databaseName = url ? `${new URL(url).pathname.slice(1).replace(/_test$/, "")}_indexer_test` : "";
-  const connection = () => {
-    const target = new URL(url!);
-    target.pathname = `/${databaseName}`;
-    return target.toString();
-  };
-  let admin: Pool;
+  let database: { name: string; url: string };
   let pool: Pool;
   let db: Database;
   let owner: string;
 
   beforeAll(async () => {
-    if (!new URL(url!).pathname.endsWith("_test")) throw new Error("TEST_DATABASE_URL must name a *_test database");
-    admin = new Pool({ connectionString: url });
-    await admin.query(`drop database if exists ${databaseName} with (force)`);
-    await admin.query(`create database ${databaseName}`);
-    pool = new Pool({ connectionString: connection(), max: 20 });
-    // `end()` resolves before the connections have closed, so the forced drop in `afterAll` can still terminate them.
-    // The pool reports that as an "error" event, which fails the run when nobody listens.
+    database = await emptySuiteDatabase(url!, "indexer");
+    pool = new Pool({ connectionString: database.url, max: 20 });
+    // A connection that the server closes is an "error" event, which fails the run when nobody listens.
     pool.on("error", () => {});
     db = drizzle(pool, { schema }) as unknown as Database;
     await migrate(db as unknown as ReturnType<typeof drizzle>, { migrationsFolder: "./drizzle" });
     owner = await createTestUser(db);
   }, 60_000);
-  afterAll(async () => {
-    await pool?.end();
-    await admin?.query(`drop database if exists ${databaseName} with (force)`);
-    await admin?.end();
-  });
+  afterAll(() => pool?.end());
   beforeEach(async () => {
     await pool.query("delete from projects");
+  });
+  // Also after a test that failed halfway.
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await stopNodeScripts();
   });
 
   async function project(name: string, description: string | null = null): Promise<ProjectRef> {
@@ -157,7 +149,6 @@ describe.skipIf(!url)("indexing on real PostgreSQL", { timeout: 30_000 }, () => 
     await other;
 
     expect(await saving).toMatchObject({ textChanged: true, project: { description: "First." } });
-    vi.unstubAllEnvs();
   });
 
   test("makes an edit wait while the lock of a write is held", async () => {
@@ -192,26 +183,19 @@ describe.skipIf(!url)("indexing on real PostgreSQL", { timeout: 30_000 }, () => 
   test("runs the backfill script, dry by default", async () => {
     const ref = await project("Atlas", "Confidential.");
     const script = (args: string[]) =>
-      new Promise<{ status: number | null; output: string }>((resolve) => {
-        const child = spawn(process.execPath, ["--import", MOCK_VOYAGE, "scripts/backfill-search-index.mjs", ...args], {
-          env: {
-            ...process.env,
-            DATABASE_URL: connection(),
-            VOYAGE_API_KEY: "test-key-not-real",
-            SEMANTIC_SEARCH_OWNER_IDS: "*",
-          },
-        });
-        let output = "";
-        child.stdout.on("data", (data) => (output += data));
-        child.stderr.on("data", (data) => (output += data));
-        child.on("close", (status) => resolve({ status, output }));
+      runNodeScript(["--import", MOCK_VOYAGE, "scripts/backfill-search-index.mjs", ...args], {
+        ...process.env,
+        DATABASE_URL: database.url,
+        VOYAGE_API_KEY: "test-key-not-real",
+        SEMANTIC_SEARCH_OWNER_IDS: "*",
       });
 
     const dry = await script([]);
     expect(dry.output).toContain("Would index: 1");
     expect(await contents(ref)).toEqual([]);
 
-    const { hostname, port, pathname } = new URL(connection());
+    await pool.query(`comment on database ${database.name} is 'devtrack:environment=local'`);
+    const { hostname, port, pathname } = new URL(database.url);
     const real = await script([
       "--execute",
       `--project=${ref.projectId}`,

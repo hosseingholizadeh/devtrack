@@ -5,6 +5,7 @@
 // TEST_DATABASE_URL is set (see features/projects/migrations.pg.test.ts). Works in its own schema, which it drops.
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { consumeRateLimit, RATE_LIMITS, userLock } from "@/features/assistant/rate-limit";
@@ -122,7 +123,11 @@ describe.skipIf(!url)("real PostgreSQL", () => {
   });
 
   describe("rate limit", () => {
-    const user = "00000000-0000-4000-8000-000000000001";
+    // A user per test: a test that times out is not cancelled, and what it still records must not reach the next one.
+    let user: string;
+    beforeEach(() => {
+      user = randomUUID();
+    });
     const t0 = new Date("2026-03-11T12:00:00Z").getTime();
     const stopped = (at: number) => sql`${new Date(t0 + at).toISOString()}::timestamptz`;
     const consume = (at: number) => consumeRateLimit(orm(pool), user, stopped(at));
@@ -148,14 +153,19 @@ describe.skipIf(!url)("real PostgreSQL", () => {
       expect(granted(await burst(20, 60_001))).toBe(0);
     });
 
-    test("holds the day's limit when many connections race", async () => {
-      // 95 requests, ten per minute at most.
-      for (let i = 0; i < 95; i++) {
+    test("holds the day's limit when many connections race", async ({ signal }) => {
+      // Earlier in the day: 80 requests, recorded directly. Making them one by one would be some 700 round trips.
+      await pool.query("insert into assistant_usage values ($1, 'day', $2, 80)", [user, "2026-03-11T00:00:00Z"]);
+      // 15 more, five to a minute: the count carries over from one minute window to the next.
+      for (let i = 0; i < 15; i++) {
+        signal.throwIfAborted();
         expect((await consume(Math.floor(i / 5) * 61_000 + (i % 5) * 1000)).allowed).toBe(true);
       }
       const later = 3_600_000;
       const results = await Promise.all(Array.from({ length: 10 }, (_, i) => consume(later + i)));
       expect(granted(results)).toBe(5);
+      const day = await pool.query("select count from assistant_usage where user_id = $1 and period = 'day'", [user]);
+      expect(day.rows).toEqual([{ count: RATE_LIMITS.day }]);
     });
 
     test("lets one through when requests race on both sides of midnight", async () => {
@@ -168,7 +178,10 @@ describe.skipIf(!url)("real PostgreSQL", () => {
   });
 
   describe("the rate limit's clock", () => {
-    const user = "00000000-0000-4000-8000-000000000002";
+    let user: string;
+    beforeEach(() => {
+      user = randomUUID();
+    });
     const databaseTime = async () => (await pool.query("select clock_timestamp() as t")).rows[0].t.getTime() as number;
     const recorded = async () =>
       (
@@ -179,6 +192,8 @@ describe.skipIf(!url)("real PostgreSQL", () => {
       ).rows.map((row) => row.period_start.getTime() as number);
 
     test("is the database's: the application server's clock changes nothing", async () => {
+      // What a test that timed out can leave behind: another user's row, of another day.
+      await pool.query("insert into assistant_usage values ($1, 'day', '2026-03-11T00:00:00Z', 1)", [randomUUID()]);
       const before = await databaseTime();
       vi.useFakeTimers({ toFake: ["Date"], now: new Date("2001-01-01T00:00:00Z") });
       try {
@@ -203,7 +218,9 @@ describe.skipIf(!url)("real PostgreSQL", () => {
         expect(time).toBeLessThanOrEqual(after);
       }
       const day = await pool.query(
-        "select period_start = date_trunc('day', now(), 'UTC') as today from assistant_usage where period = 'day'",
+        `select period_start = date_trunc('day', now(), 'UTC') as today from assistant_usage
+         where user_id = $1 and period = 'day'`,
+        [user],
       );
       expect(day.rows).toEqual([{ today: true }]);
     });
