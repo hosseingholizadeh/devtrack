@@ -102,20 +102,30 @@ export async function runQualityBenchmark(db: Database, provider: EmbeddingProvi
     .values({ name: "benchmark", email: "benchmark@example.com" })
     .returning({ id: users.id });
   const keyOf = new Map<string, string>();
+  const embedMs = { document: [] as number[], query: [] as number[] };
+  const timed: EmbeddingProvider = {
+    ...provider,
+    async embed(texts, options) {
+      const started = performance.now();
+      const vectors = await provider.embed(texts, options);
+      embedMs[options.inputType].push(performance.now() - started);
+      return vectors;
+    },
+  };
   for (const [at, { key, name, description }] of PROJECTS.entries()) {
     // Fixed ids and times: they break ties between equal scores, which must break the same way on every run.
     const id = `00000000-0000-4000-8000-${String(at).padStart(12, "0")}`;
     const time = new Date(Date.UTC(2026, 0, 1, 0, 0, at));
     await db.insert(projects).values({ id, ownerId, name, description, createdAt: time, updatedAt: time });
     keyOf.set(id, key);
-    const result = await indexProject(db, provider, { ownerId, projectId: id });
+    const result = await indexProject(db, timed, { ownerId, projectId: id });
     if (result.status !== "indexed") throw new Error(`Indexing the corpus failed: ${result.status}`);
   }
 
   // Each query is embedded once, so that the modes compare search, and a real provider is asked no more than needed.
   const vectors = new Map<string, number[]>();
   for (const query of QUERIES) {
-    const [vector] = await provider.embed([query.text], { inputType: "query" });
+    const [vector] = await timed.embed([query.text], { inputType: "query" });
     vectors.set(query.id, vector);
   }
   const answering: EmbeddingProvider = {
@@ -155,6 +165,14 @@ export async function runQualityBenchmark(db: Database, provider: EmbeddingProvi
     semantic: await run(semantic),
     semanticWithFallback: await run(combined(answering)),
   };
+  // How close the closest project is, for queries that have an answer and for those that have none: whether a cut-off
+  // on similarity could tell them apart.
+  const top = { answerable: [] as number[], irrelevant: [] as number[] };
+  for (const query of QUERIES) {
+    const [first] = await searchByVector(db, ownerId, provider.model, vectors.get(query.id)!, 1);
+    top[query.relevant.length ? "answerable" : "irrelevant"].push(round(1 - first.distance));
+  }
+
   // Availability, kept apart from quality: what the same queries get when the provider is down, or the index is partial.
   const providerDown = await run(combined(down));
   const all = await db.select({ id: projects.id }).from(projects).orderBy(projects.name);
@@ -164,6 +182,26 @@ export async function runQualityBenchmark(db: Database, provider: EmbeddingProvi
     await db.delete(projectEmbeddingState).where(eq(projectEmbeddingState.projectId, id));
   }
   const partialIndex = await run(combined(answering));
+  const partialSemantic = await run(semantic);
+  const indexed = new Set(
+    (await db.select({ id: projectEmbeddings.projectId }).from(projectEmbeddings)).map(({ id }) => keyOf.get(id)!),
+  );
+  /** Of the relevant projects that have no index: the share that is in the first five results. */
+  const foundUnindexed = (rankings: Ranking[]) =>
+    mean(
+      rankings.flatMap(({ query, ranked }) =>
+        query.relevant.filter((key) => !indexed.has(key)).map((key) => (ranked.slice(0, 5).includes(key) ? 1 : 0)),
+      ),
+    );
+  const reported = await retrieveProjects(
+    db,
+    { ownerId, query: QUERIES[0].text, repairLimit: 0 },
+    { createProvider: () => answering },
+  );
+  const range = (values: number[]) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return { n: sorted.length, min: sorted[0], p50: percentile(sorted, 50), p95: percentile(sorted, 95), max: sorted.at(-1) };
+  };
 
   const summaries = <T extends Record<string, Ranking[]>>(runs: T) =>
     Object.fromEntries(Object.entries(runs).map(([name, rankings]) => [name, summarize(rankings)])) as {
@@ -173,6 +211,18 @@ export async function runQualityBenchmark(db: Database, provider: EmbeddingProvi
     corpus: { projects: PROJECTS.length, queries: QUERIES.length, topK: TOP_K },
     modes: summaries(modes),
     availability: summaries({ providerDown, partialIndex }),
+    partial: {
+      unindexedProjects: PROJECTS.length - indexed.size,
+      reportedIncomplete: reported.indexing.incomplete,
+      reportedUnindexed: reported.indexing.unindexedCount,
+      semanticOnly: summarize(partialSemantic).overall,
+      unindexedRecallAt5: { semanticOnly: foundUnindexed(partialSemantic), hybrid: foundUnindexed(partialIndex) },
+    },
+    topSimilarity: { answerable: range(top.answerable), irrelevant: range(top.irrelevant) },
+    embeddingLatencyMs: {
+      document: range(embedMs.document.map(Math.round)),
+      query: range(embedMs.query.map(Math.round)),
+    },
     perQuery: QUERIES.map((query, at) => ({
       id: query.id,
       pair: query.pair,

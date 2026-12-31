@@ -1,0 +1,53 @@
+{
+  "startedAt": "2026-12-30T12:34:15.189Z",
+  "node": "v26.13.0",
+  "model": {
+    "voyage": "voyage-4-lite@1024",
+    "anthropic": "claude-haiku-5-5"
+  },
+  "assistant": {
+    "retrieval": "FAKE word-counting embeddings: says nothing about search quality",
+    "answers a count": {
+      "ok": false,
+      "question": "How many projects do I have?",
+      "status": "failed",
+      "reason": "provider_error",
+      "answer": "I couldn't produce a reliable answer. Please try again.",
+      "sources": [],
+      "tools": [],
+      "search": [],
+      "turn": {
+        "event": "assistant.turn",
+        "status": "failed",
+        "reason": "provider_error",
+        "modelCalls": 1,
+        "modelMs": 431,
+        "toolCalls": 0,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "durationMs": 502
+      },
+      "leaked": []
+    }
+  },
+  "finishedAt": "2026-12-30T12:41:33.208Z",
+  "calls": [
+    {
+      "provider": "anthropic",
+      "status": 400,
+      "error": "invalid_request_error: Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits from $5: https://platform.claude.com/buy_credits",
+      "ms": 403
+    }
+  ],
+  "totals": {
+    "voyage": {
+      "requests": 0,
+      "tokens": 0
+    },
+    "anthropic": {
+      "requests": 1,
+      "inputTokens": 0,
+      "outputTokens": 0
+    }
+  }
+}
