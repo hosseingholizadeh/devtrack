@@ -2,11 +2,24 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import type { Database } from "@/lib/db/client";
+import { describeError } from "@/lib/log";
 import type { AuthConfig } from "./config";
 import * as schema from "./schema";
 import { PASSWORD_MAX, PASSWORD_MIN } from "./validation";
 
 const DAY = 60 * 60 * 24;
+
+// Better Auth's messages can quote an address or a whole query error, and its arguments are raw errors. Only a message
+// of plain words is kept.
+const PLAIN_WORDS = /^[A-Za-z][A-Za-z _'.-]{0,79}$/;
+
+function log(level: "debug" | "info" | "warn" | "error", message: unknown, ...args: unknown[]) {
+  const error = [message, ...args].find((value) => value instanceof Error);
+  console[level === "error" ? "error" : "warn"]("Better Auth", {
+    ...(typeof message === "string" && PLAIN_WORDS.test(message) && { message }),
+    ...(error && { error: describeError(error) }),
+  });
+}
 
 export function createAuth(db: Database, config: AuthConfig) {
   return betterAuth({
@@ -43,6 +56,10 @@ export function createAuth(db: Database, config: AuthConfig) {
       ipAddress: { ipAddressHeaders: ["x-vercel-forwarded-for", "x-forwarded-for"] },
     },
     telemetry: { enabled: false },
+    logger: { log },
+    // An unexpected error is thrown to the route handler, which logs it safely. Otherwise Better Auth's router prints
+    // it whole, past the logger above. API errors are answered as before.
+    onAPIError: { throw: true },
   });
 }
 

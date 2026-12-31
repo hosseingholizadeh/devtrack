@@ -22,10 +22,11 @@ jobs:
       github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Real PostgreSQL for the migration validation test (src/features/projects/migrations.pg.test.ts).
+    # Real PostgreSQL for the `*.pg.test.ts` files. They need a user with CREATEDB several of them
+    # create a database of their own): with no POSTGRES_USER, this image's user is the `postgres` superuser, which has it.
     services:
       postgres:
-        image: postgres:17
+        image: pgvector/pgvector:pg17 # PostgreSQL 17 with pgvector, which the migrations need
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: devtrack_test

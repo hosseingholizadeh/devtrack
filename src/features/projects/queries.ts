@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { requireUser } from "@/features/auth/session";
 import { getDb } from "@/lib/db/client";
+import { withRedactedErrors } from "@/lib/log";
 import { getProject, listProjects } from "./repository";
 import { isUuid } from "./validation";
 
@@ -10,7 +11,8 @@ import { isUuid } from "./validation";
 export async function fetchProjects() {
   await connection();
   const user = await requireUser();
-  return listProjects(getDb(), user.id);
+  const db = getDb();
+  return withRedactedErrors(() => listProjects(db, user.id));
 }
 
 /** Returns `undefined` for unknown ids, other users' projects and ids that are not valid UUIDs. */
@@ -18,5 +20,6 @@ export async function fetchProject(id: string) {
   await connection();
   const user = await requireUser();
   if (!isUuid(id)) return undefined;
-  return getProject(getDb(), user.id, id);
+  const db = getDb();
+  return withRedactedErrors(() => getProject(db, user.id, id));
 }

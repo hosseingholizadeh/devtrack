@@ -1,0 +1,20 @@
+# PostgreSQL with pgvector for local development and the *.pg.test.ts files. Not for any other use: the password is
+# public, so the port is bound to this machine only. 5433 leaves 5432 to a PostgreSQL installed on the host.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: devtrack
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d devtrack"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  db-data:

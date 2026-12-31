@@ -1,4 +1,5 @@
 import { unstable_rethrow } from "next/navigation";
+import { logError } from "@/lib/log";
 import { getCurrentUser } from "../session";
 import { AccountMenu } from "./account-menu";
 
@@ -9,7 +10,7 @@ export async function AccountSection() {
     user = await getCurrentUser();
   } catch (error) {
     unstable_rethrow(error); // let Next.js's own control-flow errors through
-    console.error("Could not load the account", error);
+    logError("Could not load the account", error);
     return null;
   }
   return user ? <AccountMenu name={user.name} email={user.email} /> : null;

@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { withRedactedErrors } from "@/lib/log";
 import { getAuth } from "./server";
 
 export type CurrentUser = { id: string; name: string; email: string };
@@ -12,7 +13,10 @@ export type CurrentUser = { id: string; name: string; email: string };
  */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const requestHeaders = await headers();
-  const session = await getAuth().api.getSession({ headers: requestHeaders, query: { disableRefresh: true } });
+  const auth = getAuth();
+  const session = await withRedactedErrors(() =>
+    auth.api.getSession({ headers: requestHeaders, query: { disableRefresh: true } }),
+  );
   if (!session) return null;
   const { id, name, email } = session.user;
   return { id, name, email };

@@ -10,6 +10,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { sql } from "drizzle-orm";
 import { Pool } from "pg";
+import { deleteConversation, listMessages, saveTurn } from "@/features/assistant/repository";
 import type { Database } from "@/lib/db/client";
 import * as schema from "@/lib/db/schema";
 import { createTestUser, firstMigrations } from "@/test/test-db";
@@ -72,6 +73,8 @@ describe.skipIf(!url)("migrations on real PostgreSQL", () => {
       { column_name: "id", data_type: "uuid", is_nullable: "NO" },
       { column_name: "name", data_type: "text", is_nullable: "NO" },
       { column_name: "owner_id", data_type: "uuid", is_nullable: "YES" },
+      // Generated from the name and description, for the keyword search (migration 0004).
+      { column_name: "search_text", data_type: "text", is_nullable: "YES" },
       { column_name: "start_date", data_type: "date", is_nullable: "YES" },
       { column_name: "status", data_type: "USER-DEFINED", is_nullable: "NO" },
       { column_name: "updated_at", data_type: "timestamp with time zone", is_nullable: "NO" },
@@ -85,6 +88,30 @@ describe.skipIf(!url)("migrations on real PostgreSQL", () => {
 
   test("is idempotent when migrations are re-run", async () => {
     await expect(migrate(orm(), { migrationsFolder: "./drizzle" })).resolves.not.toThrow();
+  });
+
+  test("installs pgvector, with search rows that go when their project does", async () => {
+    const extension = await pool.query("select 1 from pg_extension where extname = 'vector'");
+    expect(extension.rowCount).toBe(1);
+    const { id } = await createProject(db, owner, {
+      name: "Indexed",
+      description: null,
+      status: "active",
+      startDate: null,
+      dueDate: null,
+    });
+    await pool.query(
+      `insert into project_embeddings (project_id, model, chunk_index, content, embedding)
+       values ($1, 'test', 0, 'text', array_fill(1, array[1024])::vector)`,
+      [id],
+    );
+    await pool.query("insert into project_embedding_state (project_id, model) values ($1, 'test')", [id]);
+
+    await deleteProject(db, owner, id);
+    const { rows } = await pool.query(
+      "select (select count(*) from project_embeddings) + (select count(*) from project_embedding_state) as n",
+    );
+    expect(Number(rows[0].n)).toBe(0);
   });
 
   test("supports the full CRUD lifecycle", async () => {
@@ -122,6 +149,21 @@ describe.skipIf(!url)("migrations on real PostgreSQL", () => {
         dueDate: "2026-01-01",
       }),
     ).rejects.toThrow();
+  });
+
+  test("stores, orders and deletes assistant conversations", async () => {
+    const first = (await saveTurn(db, owner, { question: "q1", answer: "a1", sourceIds: [] }))!;
+    const { conversationId } = first;
+    await saveTurn(db, owner, { conversationId, question: "q2", answer: "a2", sourceIds: [first.messageId] });
+
+    const stored = await listMessages(db, owner, conversationId);
+    expect(stored.map((m) => m.content)).toEqual(["q1", "a1", "q2", "a2"]);
+    expect(stored.every((m) => typeof m.seq === "number")).toBe(true); // `bigint` read back as a number
+    expect(stored[3].sourceIds).toEqual([first.messageId]);
+
+    expect(await deleteConversation(db, owner, conversationId)).toBe(true);
+    const { rows } = await pool.query(`select count(*)::int as n from messages`);
+    expect(rows[0].n).toBe(0);
   });
 
   // Runs the real script in plain Node, so its TypeScript loading cannot silently break.

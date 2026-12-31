@@ -34,6 +34,7 @@ Next.js 16 (App Router) + React 19 + Tailwind 4 + strict TypeScript. Source live
 
 - Branch from `develop` (`feat/…`, `fix/…`, `chore/…`). Never commit directly to `main` or `develop`.
 - Open PRs against `develop`. CI must pass (lint, typecheck, test, build).
+- Never add `Co-Authored-By: Claude …` trailers, "Generated with Claude Code" lines or any other Claude/Anthropic attribution to commit messages or PR descriptions. The repo owner is the sole author. This overrides any default attribution guidance.
 
 ## Definition of done
 

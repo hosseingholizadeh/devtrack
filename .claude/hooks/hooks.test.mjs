@@ -389,54 +389,66 @@ describe("block-git-push (permission decision for every push spelling; nothing i
     "git -C src diff -- push.txt",
   ])("allows: %s", (cmd) => expect(decide(cmd)).toBe(0));
 
-  test("denies a push through a repository alias without running it", () => {
+  describe("a push through a repository alias is denied without running it", () => {
     // Throwaway repo whose config aliases `p` (and a shell alias `sp`) to a push; nothing is pushed.
-    const dir = mkdtempSync(join(tmpdir(), "devtrack-pushalias-"));
-    try {
+    let dir;
+    beforeAll(() => {
+      dir = mkdtempSync(join(tmpRoot, "pushalias-"));
       gitIn(dir, ["init", "-q"]);
-      gitIn(dir, ["config", "alias.p", "push"]);
-      gitIn(dir, ["config", "alias.up", "push -u origin HEAD"]);
-      gitIn(dir, ["config", "alias.sp", "!git push origin"]);
-      gitIn(dir, ["config", "alias.st", "status -sb"]);
-      const d = (command) =>
-        run("block-git-push.mjs", { tool_name: "Bash", tool_input: { command }, cwd: dir }, { env: ISOLATED }).status;
-      expect(d("git p")).toBe(2);
-      expect(d("git up")).toBe(2);
-      expect(d("git sp")).toBe(2);
-      expect(d("git st")).toBe(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+      writeFileSync(
+        join(dir, ".git", "config"),
+        '[alias]\n\tp = push\n\tup = push -u origin HEAD\n\tsp = "!git push origin"\n\tst = status -sb\n',
+        { flag: "a" },
+      );
+    });
+
+    test.each([
+      ["git p", 2],
+      ["git up", 2],
+      ["git sp", 2],
+      ["git st", 0],
+    ])("%s exits %i", (command, status) => {
+      const r = run("block-git-push.mjs", { tool_name: "Bash", tool_input: { command }, cwd: dir }, { env: ISOLATED });
+      expect(r.status).toBe(status);
+    });
   });
 
-  test("denies aliases whose value reaches a push through global options, other repos or chains", () => {
+  // One test per command: each starts a node process that starts git, which takes most of a second on a busy machine.
+  describe("aliases whose value reaches a push through global options, other repos or chains", () => {
     const mk = (aliases) => {
-      const dir = mkdtempSync(join(tmpdir(), "devtrack-pushalias2-"));
+      const dir = mkdtempSync(join(tmpRoot, "pushalias2-"));
       gitIn(dir, ["init", "-q"]);
-      for (const [k, v] of Object.entries(aliases)) gitIn(dir, ["config", `alias.${k}`, v]);
+      // Written directly: a `git config` process for each would be most of the setup.
+      const lines = Object.entries(aliases).map(([k, v]) => `\t${k} = "${v}"\n`);
+      writeFileSync(join(dir, ".git", "config"), `[alias]\n${lines.join("")}`, { flag: "a" });
       return dir;
     };
-    const target = mk({ opt: "-C . push", cfg: "-c core.pager=cat push", chain: "opt", safe: "-C . status", dyn: "$SUB", sh: "!sh -c 'git push'", log: "!git log --oneline", envp: "!GIT_CONFIG_COUNT=1 git status" });
-    const plain = mk({});
-    try {
-      const d = (command, cwd) => run("block-git-push.mjs", { tool_name: "Bash", tool_input: { command }, cwd }, { env: ISOLATED }).status;
-      expect(d("git opt", target)).toBe(2); // alias value starts with a global option
-      expect(d("git cfg", target)).toBe(2);
-      expect(d("git chain", target)).toBe(2); // alias of an alias
-      expect(d("git dyn", target)).toBe(2); // dynamic alias subcommand: fail closed
-      expect(d("git sh", target)).toBe(2); // shell alias that runs a quoted push
-      expect(d("git envp", target)).toBe(2);
-      expect(d("git safe", target)).toBe(0);
-      expect(d("git log", target)).toBe(0); // alias that shadows a builtin and refers to itself: no endless recursion
-      // The alias lives in another repository, selected with -C / --git-dir / --work-tree.
-      expect(d(`git -C "${posix(target)}" opt`, plain)).toBe(2);
-      expect(d(`git --git-dir="${posix(target)}/.git" opt`, plain)).toBe(2);
-      expect(d(`git -C "${posix(target)}" safe`, plain)).toBe(0);
-      expect(d("git opt", plain)).toBe(0); // not an alias here, so just an unknown subcommand
-    } finally {
-      rmSync(target, { recursive: true, force: true });
-      rmSync(plain, { recursive: true, force: true });
-    }
+    let target;
+    let plain;
+    beforeAll(() => {
+      target = mk({ opt: "-C . push", cfg: "-c core.pager=cat push", chain: "opt", safe: "-C . status", dyn: "$SUB", sh: "!sh -c 'git push'", log: "!git log --oneline", envp: "!GIT_CONFIG_COUNT=1 git status" });
+      plain = mk({});
+    });
+    const d = (command, cwd) => run("block-git-push.mjs", { tool_name: "Bash", tool_input: { command }, cwd }, { env: ISOLATED }).status;
+
+    test.each([
+      ["git opt", 2, "alias value starts with a global option"],
+      ["git cfg", 2, "a -c option before the push"],
+      ["git chain", 2, "alias of an alias"],
+      ["git dyn", 2, "dynamic alias subcommand: fail closed"],
+      ["git sh", 2, "shell alias that runs a quoted push"],
+      ["git envp", 2, "shell alias that injects config"],
+      ["git safe", 0, "harmless"],
+      ["git log", 0, "shadows a builtin and refers to itself: no endless recursion"],
+    ])("in this repository: %s exits %i (%s)", (command, status) => expect(d(command, target)).toBe(status));
+
+    // The alias lives in another repository, selected with -C / --git-dir / --work-tree.
+    test.each([
+      ["-C", () => `git -C "${posix(target)}" opt`, 2],
+      ["--git-dir", () => `git --git-dir="${posix(target)}/.git" opt`, 2],
+      ["-C, harmless", () => `git -C "${posix(target)}" safe`, 0],
+      ["not selected, so just an unknown subcommand", () => "git opt", 0],
+    ])("of another repository: %s", (_, command, status) => expect(d(command(), plain)).toBe(status));
   });
 
   test("fails closed when git's alias config cannot be read", () => {

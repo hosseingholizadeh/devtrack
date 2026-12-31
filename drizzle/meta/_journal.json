@@ -15,6 +15,27 @@
       "when": 1796636478491,
       "tag": "0001_add_auth_and_project_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796727049138,
+      "tag": "0002_add_assistant_conversations",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798182995826,
+      "tag": "0003_add_project_embeddings",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798362111294,
+      "tag": "0004_search_readiness",
+      "breakpoints": true
     }
   ]
 }
